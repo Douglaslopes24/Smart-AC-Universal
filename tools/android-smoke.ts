@@ -35,6 +35,8 @@ const pixel = (x: number, y: number) => {
   const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), o = b.length - w * h * 4 + (((y + h) % h) * w + ((x + w) % w)) * 4
   return `#${b.subarray(o, o + 3).toString('hex')}`
 }
+/** Quanto da tela mudou entre duas capturas, de 0 a 1, sem contar a barra de cima. */
+const changed = (a: Buffer, b: Buffer) => { let n = 0, d = 0; for (let i = Math.floor(a.length / 10); i < a.length; i += 97) { n++; if (Math.abs(a[i] - b[i]) > 8) d++ } return d / n }
 const near = (a: string, b: string) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 6)
 const shot = (name: string) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
 
@@ -74,7 +76,10 @@ try {
   await until('alarme com a tela aberta', () => log().includes('Automação encerrada: aberta, na tela aberta')); ok('alarme chega à tela aberta', true)
   await p.run(`location.hash = 'simulador'`); await p.run(`localStorage.setItem('smartac:mode', 'sim'); location.hash = 'inicio'; location.reload()`); p.close(); await sleep(1500)
   p = await attach(); await until('casa virtual', () => p.run(`document.querySelectorAll('.strip').length === 4`)); await sleep(1500); ok('casa virtual roda no Android', true); shot('2-casa-virtual')
-  await p.run(`document.querySelector('.strip h3 a').click()`); await sleep(1500); shot('3-controle')
+  const list = adb('exec-out', 'screencap'), t0 = Date.now(), opened = await p.run(`new Promise((r) => { const t = performance.now(); document.querySelector('.strip h3 a').click(); const f = () => document.querySelector('.control') ? requestAnimationFrame(() => requestAnimationFrame(() => r(Math.round(performance.now() - t)))) : setTimeout(f, 4); f() })`)
+  await until('controle desenhado', () => changed(list, adb('exec-out', 'screencap')) > 0.2).catch((e) => { shot('3-controle'); throw e }); const seen = Date.now() - t0
+  const fps = await p.run(`new Promise((r) => { let n = 0; const t = performance.now(), f = (now) => (++n, now - t > 2000 ? r(Math.round((n / (now - t)) * 1000)) : requestAnimationFrame(f)); requestAnimationFrame(f) })`)
+  ok('controle abre e aparece na tela', true); console.log(`    pronto em ${opened} ms, visto em ${seen} ms, ${fps} quadros por segundo (emulador sem placa de vídeo)`); shot('3-controle')
   await p.run(`document.querySelector('.conf').click()`); await until('painel do estado', () => p.run(`!!document.querySelector('dialog[open]')`)); sh('input', 'keyevent', 'BACK'); await until('voltar fechar o painel', () => p.run(`!document.querySelector('dialog') && location.hash.startsWith('#ar-')`))
   sh('input', 'keyevent', 'BACK'); await until('voltar ao início', () => p.run(`location.hash === '#inicio' && !!document.querySelector('.strip')`)); ok('voltar fecha o painel e, na vez seguinte, sai da tela', true)
   await p.run(`localStorage.setItem('smartac:mode', 'real')`)

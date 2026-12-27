@@ -1,4 +1,4 @@
-import { useId } from 'preact/hooks'
+import { useEffect, useId, useState } from 'preact/hooks'
 import type { AcState, Capabilities, Confidence } from '../../core/state/types.ts'
 import { fanLevel } from './icons.tsx'
 import { Seven } from './seven.tsx'
@@ -10,6 +10,9 @@ export function AcUnit({ s, caps, confidence, pending, fall = 1 }: { s: AcState;
   const id = useId(), url = (n: string) => `url(#${id}${n})`
   const on = s.power, level = s.turbo ? 7 : s.quiet || s.windFree ? 1 : fanLevel(s.fan), n = 9
   const reach = (0.55 + level * 0.075) * fall, speed = 2.6 - level * 0.27
+  // Desligado, o sopro some da página depois de se desfazer: animar o que não se vê só gasta bateria.
+  const [air, setAir] = useState(on)
+  useEffect(() => { if (on) return setAir(true); const t = setTimeout(() => setAir(false), 900); return () => clearTimeout(t) }, [on])
   const vAuto = on && s.swingV === 'auto', hAuto = on && s.swingH === 'auto', open = on ? V_OPEN[s.swingV] ?? 0.68 : 0
   return (
     <svg class={`unit ${on ? 'on' : 'off'} c-${confidence} ${pending ? 'pending' : ''}`} viewBox={`0 0 640 ${164 + 166 * fall}`} role="img"
@@ -20,7 +23,7 @@ export function AcUnit({ s, caps, confidence, pending, fall = 1 }: { s: AcState;
         <linearGradient id={`${id}air`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-opacity=".95" style={{ stopColor: 'var(--air)' }} /><stop offset="1" stop-opacity="0" style={{ stopColor: 'var(--air)' }} /></linearGradient>
         <clipPath id={`${id}clip`}><rect x="0" y="158" width="640" height={172 * fall} /></clipPath>
       </defs>
-      <g clip-path={url('clip')}>
+      {(on || air) && <g clip-path={url('clip')}>
         <g class={`air ${on ? '' : 'gone'} ${vAuto ? 'v-auto' : ''}`}>
           <g class={`air-h ${hAuto ? 'h-auto' : ''}`}>
             <path class="sheet-air" fill={url('sheet')} d={`M66 158H574L${574 + 26 * reach} ${160 + 168 * reach}Q320 ${176 + 168 * reach} ${66 - 26 * reach} ${160 + 168 * reach}Z`} />
@@ -29,7 +32,7 @@ export function AcUnit({ s, caps, confidence, pending, fall = 1 }: { s: AcState;
                 return <path class="strand" stroke={url('air')} style={{ '--i': i }} pathLength={100} d={`M${x} 160c${w} ${h * 0.3} ${-w + sp * 0.5} ${h * 0.6} ${sp} ${h}`} /> })}
           </g>
         </g>
-      </g>
+      </g>}
       <ellipse class="u-shadow" cx="320" cy="178" rx="270" ry="9" />
       <rect x="24" y="14" width="592" height="150" rx="30" fill={url('body')} />
       <path d="M24 112h592" stroke="#c3cbc8" stroke-width="1.5" />

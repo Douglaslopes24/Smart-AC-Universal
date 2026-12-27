@@ -70,7 +70,7 @@ input::placeholder{color:var(--dim);opacity:.75}
 .inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.inline>input,.inline>select{flex:1 1 90px}
 .form{display:grid}.form .field{margin:0 0 14px}.form .seg{margin-bottom:14px}
 .dump{height:220px;font:13px/1.5 ui-monospace,monospace!important}
-.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:5px;background:var(--card);border-radius:28px}.sheet .seg{background:var(--bg)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:auto;gap:4px;padding:5px;background:var(--card);border-radius:28px}.sheet .seg{background:var(--bg)}
 .seg>*{display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:6px;border:0;border-radius:23px;background:none;font-weight:600;font-size:16px;line-height:1.1;cursor:pointer;text-align:center;transition:background .2s,color .2s}
 .seg>[aria-checked=true],.seg>[aria-pressed=true],.seg>.on{background:var(--m);color:var(--mi)}
 .switch{flex:none;position:relative;width:56px;height:46px;border:0;background:none;padding:0}
