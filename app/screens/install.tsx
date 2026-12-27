@@ -12,7 +12,7 @@ export const Install = () => (
       {!onPhone() && <div class="scan"><svg viewBox={`-3 -3 ${APK_QR.size + 6} ${APK_QR.size + 6}`} role="img" aria-label="Código QR para baixar o aplicativo"><rect x="-3" y="-3" width={APK_QR.size + 6} height={APK_QR.size + 6} rx="3" fill="#fff" /><path d={APK_QR.path} fill="#04150f" /></svg><p>No computador? Aponte a câmera do celular para o código e o arquivo baixa direto nele.</p></div>}
       <ol class="steps">
         <li><h3>Baixe</h3><p>O arquivo é o smart-ac-universal.apk, sempre na versão mais nova.</p><a class="btn" href={APK_URL}><Icon n="download" size={20} />Baixar o aplicativo</a></li>
-        <li><h3>Permita e instale</h3><p>Toque no arquivo baixado. Na primeira vez, o Android pergunta se o navegador pode instalar aplicativos. Ligue a permissão, volte e toque em Instalar.</p></li>
+        <li><h3>Permita e instale</h3><p>Toque no arquivo baixado. Na primeira vez, o Android pergunta se o navegador pode instalar aplicativos: ligue a permissão, volte e toque em Instalar. O Play Protect pode sugerir verificar o aplicativo, porque ele não veio da loja. Aceite e continue.</p></li>
         <li><h3>Escolha a marca do ar</h3><p>Se o celular tem infravermelho, ele já aparece pronto. Aponte para o aparelho e teste.</p></li>
       </ol>
       <h2>Se o Android barrar</h2>

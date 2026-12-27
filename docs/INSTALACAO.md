@@ -3,7 +3,7 @@
 ## No celular
 
 1. **[Baixe o aplicativo](https://github.com/Douglaslopes24/Smart-AC-Universal/releases/latest/download/smart-ac-universal.apk)**. O link leva sempre à versão mais nova.
-2. Toque no arquivo baixado. Na primeira vez, o Android pergunta se o navegador pode instalar aplicativos: ligue a permissão, volte e toque em **Instalar**.
+2. Toque no arquivo baixado. Na primeira vez, o Android pergunta se o navegador pode instalar aplicativos: ligue a permissão, volte e toque em **Instalar**. O Play Protect pode sugerir verificar o aplicativo, porque ele não veio da loja. Aceite e continue.
 3. Abra e escolha a marca do ar. Se o celular tem infravermelho, ele já aparece pronto.
 
 Precisa de Android 7 ou mais novo, com o Android System WebView atualizado.
