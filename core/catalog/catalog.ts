@@ -3,6 +3,7 @@ import { FANS, FEATURES, MODES, SWING_H, SWING_V } from '../state/types.ts'
 import type { CodeSet } from '../ir/codeset.ts'
 import type { Store } from '../storage/store.ts'
 import { toHex } from '../security/aes.ts'
+import { validateLayout } from './layout.ts'
 import type { AcModel, CatalogFile, IrControl } from './types.ts'
 
 export interface CatalogPack { schema: 1; version: string; models: AcModel[]; protocols?: Record<string, Capabilities>; codesets?: CodeSet[]; layouts?: unknown[] }
@@ -123,6 +124,7 @@ export class Catalog {
     for (const s of p.codesets ?? []) { validateCaps(s.caps); if (typeof s.off !== 'string' || !Array.isArray(s.pairs)) throw new Error(`Conjunto ${s.id} incompleto`) }
     for (const c of Object.values(p.protocols ?? {})) validateCaps(c)
     for (const m of p.models) validateModel(m, (x) => this.hasProtocol(x) || !!p.protocols?.[x], (id) => sets.has(id) || this.hasCodeset(id))
+    for (const l of p.layouts ?? []) validateLayout(l)
     if (p.version <= this.version) throw new Error(`A base instalada (${this.version}) já é igual ou mais nova`)
     await this.store.put('catalog', 'update', p)
     await this.load()

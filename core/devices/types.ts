@@ -30,7 +30,8 @@ export interface Device {
   fallback?: Link
   caps: Capabilities
   look: Look
-  defaultTemp: number
+  /** Temperatura usada ao ligar; null mantém a última. */
+  defaultTemp: number | null
   shortcuts: Shortcut[]
   createdAt: number
 }

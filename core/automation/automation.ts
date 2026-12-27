@@ -12,6 +12,8 @@ export interface Automation {
   action: Partial<AcState>
   lastRun: number | null
   lastResult: string | null
+  /** Timer do controle: some depois de executar. */
+  temporary?: boolean
 }
 
 /** Próximo disparo depois de `after`, no horário local. Dias: 0 = domingo. */
@@ -71,13 +73,12 @@ export class Automations {
     a.lastRun = now
     if (a.trigger.type === 'once') {
       a.enabled = false
-      if (now - a.trigger.at > GRACE) { a.lastResult = 'Perdida: o aparelho estava desligado no horário'; await this.store.put('automations', id, a); this.emit(); return a.lastResult }
+      if (now - a.trigger.at > GRACE) { a.lastResult = 'Perdida: o aparelho estava desligado no horário'; await this.store.put('automations', id, a); await this.reschedule(); this.emit(); return a.lastResult }
     }
     await this.store.put('automations', id, a)
     try { a.lastResult = await this.run(a.deviceId, a.action) } catch (e: any) { a.lastResult = `Falhou: ${e.message}` }
-    await this.store.put('automations', id, a)
-    await this.reschedule(); this.emit()
-    return a.lastResult
+    if (a.temporary) await this.remove(id); else { await this.store.put('automations', id, a); await this.reschedule(); this.emit() }
+    return a.lastResult!
   }
 
   private async reschedule() {

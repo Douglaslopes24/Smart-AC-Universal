@@ -66,7 +66,7 @@ export class DeviceManager {
   }
 
   private slot(d: Device, saved?: { sent: AcState; confidence: LiveState['confidence']; at: number | null; lastCommand: string | null }): Slot {
-    const sent = saved?.sent ?? clampState({ ...DEFAULT_STATE, temp: d.defaultTemp }, d.caps)
+    const sent = saved?.sent ?? clampState({ ...DEFAULT_STATE, temp: d.defaultTemp ?? 23 }, d.caps)
     // Canal com retorno precisa ser lido de novo; o que estava salvo é só lembrança.
     const confidence = !saved || d.link.type !== 'ir' ? 'unknown' : saved.confidence
     return {
@@ -111,7 +111,7 @@ export class DeviceManager {
   // ---------- Aparelhos ----------
   async addDevice(d: Omit<Device, 'id' | 'createdAt' | 'look' | 'shortcuts' | 'defaultTemp'> & Partial<Pick<Device, 'look' | 'shortcuts' | 'defaultTemp' | 'id'>>): Promise<Device> {
     const dev: Device = {
-      look: { skin: 'original', order: [], hidden: [], body: null, background: 'mode' }, shortcuts: [], defaultTemp: Math.min(d.caps.temp.max, Math.max(d.caps.temp.min, 23)),
+      look: { skin: 'original', order: [], hidden: [], body: null, background: 'mode' }, shortcuts: [], defaultTemp: null,
       ...d, id: d.id ?? uid(), createdAt: Date.now() + this.devices.size,
     }
     await this.store.put('devices', dev.id, dev)
