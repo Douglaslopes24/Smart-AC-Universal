@@ -51,7 +51,7 @@ button:disabled{cursor:default;opacity:.42}
 .chips.line{flex-wrap:nowrap;overflow-x:auto;margin:0 -18px 14px;padding:2px 18px;scrollbar-width:none}.chips.line::-webkit-scrollbar{display:none}.chips.line>*{flex:none}
 .opt{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 18px;border:0;border-radius:22px;background:var(--card);font-weight:600;font-size:16px;transition:background .2s,color .2s}
 .opt[aria-pressed=true],.opt[aria-checked=true]{background:var(--m);color:var(--mi)}.sheet .opt[aria-pressed=false],.sheet .opt:not([aria-pressed]){background:var(--raise)}
-.empty{display:grid;justify-items:center;gap:16px;text-align:center;padding:40px 16px;color:var(--dim)}.empty p{max-width:42ch;margin:0}.empty>.icon{color:var(--mt)}
+.empty{display:grid;justify-items:center;gap:16px;text-align:center;padding:40px 16px;color:var(--dim)}.empty p{max-width:42ch;margin:0}.empty h2{margin:0;color:var(--ink)}.empty .chips{justify-content:center}.empty>.icon{color:var(--mt)}
 
 /* Listas e formulários */
 .list{background:var(--card);border-radius:24px;margin:10px 0 16px;overflow:hidden}.list:empty{display:none}

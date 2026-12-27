@@ -75,7 +75,8 @@ test('escolher a marca na tela inicial, testar códigos até responder e cadastr
   await app.getByRole('button', { name: 'Não, próximo' }).click(); await expect(line.getByRole('radio').nth(1)).toBeChecked(); await expect(app.getByRole('heading', { name: 'O ar ligou?' })).toBeVisible()
   await app.getByRole('button', { name: 'Código anterior' }).click(); await app.getByRole('button', { name: 'Testar: ligar' }).click()
   await app.getByRole('button', { name: 'Sim, funcionou' }).click(); await app.getByLabel('Nome', { exact: true }).fill('Ar da cozinha'); await app.getByRole('button', { name: 'Salvar aparelho' }).click()
-  await expect(app.getByRole('heading', { name: 'Ar da cozinha' })).toBeVisible(); await expect(conf(app)).toHaveText('Desconhecido'); await power(app, 'Ligar').click(); await expect(conf(app)).toHaveText('Estimado')
+  // O teste ligou o ar em 23 °C: o aparelho já entra assim, como estimado.
+  await expect(app.getByRole('heading', { name: 'Ar da cozinha' })).toBeVisible(); await expect(conf(app)).toHaveText('Estimado'); await expect(temp(app)).toContainText('23°C'); await power(app, 'Desligar').click(); await expect(app.locator('.control')).toHaveClass(/m-off/)
 })
 test('mostrador: arrastar e teclado mudam a temperatura; tocar no centro não muda nada', async ({ app }) => {
   await open(app, 'Ar da suíte'); const dial = temp(app), b = (await dial.boundingBox())!, z = b.width / 320, at = (r: number, deg: number) => [b.x + (160 + r * Math.cos((deg * Math.PI) / 180)) * z, b.y + (156 + r * Math.sin((deg * Math.PI) / 180)) * z] as const

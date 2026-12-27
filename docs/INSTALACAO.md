@@ -1,12 +1,24 @@
 # Instalação
 
-## APK pronto, pelo GitHub
+## No celular
 
-Cada envio de código roda o fluxo **Testes, APK e firmware**. No GitHub, abra **Actions**, escolha a execução mais recente e baixe `smart-ac-universal-apk`. Dentro do zip está `app-debug.apk`: copie para o celular, toque nele e permita instalar de fonte desconhecida.
+1. **[Baixe o aplicativo](https://github.com/Douglaslopes24/Smart-AC-Universal/releases/latest/download/smart-ac-universal.apk)**. O link leva sempre à versão mais nova.
+2. Toque no arquivo baixado. Na primeira vez, o Android pergunta se o navegador pode instalar aplicativos: ligue a permissão, volte e toque em **Instalar**.
+3. Abra e escolha a marca do ar. Se o celular tem infravermelho, ele já aparece pronto.
 
-Esse APK é de teste, assinado com uma chave que muda a cada máquina. Para atualizar sem desinstalar, gere um APK próprio de lançamento.
+Precisa de Android 7 ou mais novo, com o Android System WebView atualizado.
 
-Requisitos: Android 7 ou mais novo, com o Android System WebView atualizado.
+**Atualizar**: o aplicativo consulta o GitHub uma vez por dia e avisa na tela inicial. Baixe e instale por cima; aparelhos e ajustes continuam. Quem prefere não consultar desliga em **Ajustes**, **Avisar quando sair versão nova**.
+
+### Se o Android barrar
+
+Desde 30 de setembro de 2026, no Brasil, o Google exige que quem publica aplicativos se registre. Segundo a [página do Google](https://developer.android.com/developer-verification/guides/faq?hl=pt-br), por enquanto a regra vale para as lojas participantes, e um APK baixado direto ainda não é afetado. Em 2027 ela deve valer para todos. Este projeto ainda não está registrado.
+
+Quando a regra chegar, há três caminhos:
+
+- **Liberar no celular**: nas opções do desenvolvedor, permitir aplicativos de desenvolvedores não verificados. É feito uma vez, com reinício e um dia de espera.
+- **Instalar por cabo**: `adb install smart-ac-universal.apk` não passa por essa regra.
+- **Registrar o aplicativo**: a [conta de distribuição limitada](https://developer.android.com/developer-verification/guides/limited-distribution) do Google é gratuita, não pede documento e serve para poucos aparelhos. O registro usa o nome `br.smartac.universal` e a chave de assinatura descrita abaixo.
 
 ## Gerar o APK no computador
 
@@ -21,20 +33,31 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 ### APK de lançamento
 
-```sh
-keytool -genkeypair -v -keystore android/smartac.jks -alias smartac -keyalg RSA -keysize 3072 -validity 10000
-```
+O Android só instala uma versão por cima da outra se as duas tiverem a mesma assinatura. A chave fica fora do repositório; aqui está apenas a impressão digital do certificado, em [`android/certificado.sha256`](../android/certificado.sha256), para o GitHub recusar uma chave trocada.
 
-Crie `android/keystore.properties`, que o git ignora:
+Para o GitHub assinar sozinho, crie o segredo **CHAVE_ANDROID** em **Settings**, **Secrets and variables**, **Actions**. O valor é uma linha só: a senha, um espaço e o arquivo `.p12` em base64.
+
+Para publicar uma versão nova:
+
+1. Aumente `version` no `package.json` e conte as novidades em [`docs/NOVIDADES.md`](NOVIDADES.md).
+2. Envie para `main`. Depois dos testes no emulador, o lançamento sai publicado e os celulares recebem o aviso.
+
+Em outras branches, ou sem o segredo, o lançamento fica como rascunho e nada muda para quem usa.
+
+Para assinar no computador, crie `android/keystore.properties`, que o git ignora, e rode `npm run android:assets && cd android && ./gradlew assembleRelease`:
 
 ```properties
-storeFile=smartac.jks
+storeFile=smartac.p12
 storePassword=...
 keyAlias=smartac
 keyPassword=...
 ```
 
-Depois: `npm run android:assets && cd android && ./gradlew assembleRelease`. Guarde o arquivo `.jks`: sem ele não há como atualizar o aplicativo instalado.
+Quem montar a própria versão, com outra chave, precisa trocar o `applicationId` ou desinstalar a versão daqui antes. Uma chave nova se cria assim:
+
+```sh
+keytool -genkeypair -keystore android/smartac.p12 -storetype PKCS12 -alias smartac -keyalg RSA -keysize 3072 -validity 14600
+```
 
 ## Versão web
 

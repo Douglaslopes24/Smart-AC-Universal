@@ -2,9 +2,15 @@
 
 Controle universal de ar-condicionado para Android e navegador: infravermelho, Wi-Fi local, Bluetooth e Home Assistant, com os controles desenhados na disposição dos originais e o estado do aparelho sempre visível.
 
+## Baixar para Android
+
+**[smart-ac-universal.apk](https://github.com/Douglaslopes24/Smart-AC-Universal/releases/latest/download/smart-ac-universal.apk)**, sempre na versão mais nova. Toque no arquivo baixado, permita a instalação e escolha a marca do ar. [Passo a passo](docs/INSTALACAO.md).
+
+## O que ele faz
+
 - **1001 modelos de 171 marcas**, em 65 protocolos e 232 conjuntos de sinais gravados.
 - **Diz o que sabe e o que não sabe.** Todo estado aparece como *Confirmado* (o aparelho respondeu), *Estimado* (o sinal saiu, sem resposta) ou *Desconhecido*.
-- **Sem conta, sem servidor, sem coleta de dados.** Tudo roda no celular.
+- **Sem conta, sem servidor, sem coleta de dados.** Tudo roda no celular. A única consulta à internet é a de versão nova, no GitHub, e dá para desligar.
 - **Casa virtual** para experimentar e testar sem equipamento.
 
 | | Android | Navegador |
@@ -18,13 +24,14 @@ Controle universal de ar-condicionado para Android e navegador: infravermelho, W
 
 ## Documentos
 
-- [Instalação e geração do APK](docs/INSTALACAO.md)
+- [Instalação, atualização e geração do APK](docs/INSTALACAO.md)
+- [Novidades desta versão](docs/NOVIDADES.md)
 - [Manual do usuário](docs/MANUAL.md)
 - [Adicionar marcas, modelos, protocolos e emissores](docs/MODELOS.md)
 - [Plano técnico e arquitetura](docs/PLANO_TECNICO.md)
 - [Ponte infravermelha ESP32](firmware/esp32-ir-bridge/README.md)
 
-## Começar em um minuto
+## Rodar o código
 
 ```sh
 npm ci

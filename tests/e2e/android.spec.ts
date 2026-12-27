@@ -45,8 +45,8 @@ test('Android: primeira abertura vai da marca ao controle em poucos toques, com 
   await page.locator('.tiles').getByRole('link', { name: 'LG', exact: true }).click(); await expect(page.locator('.ask')).toContainText('Aponte o topo do celular')
   await page.getByRole('button', { name: 'Testar: ligar' }).click(); await page.getByRole('button', { name: 'Sim, funcionou' }).click(); await page.getByRole('button', { name: 'Salvar aparelho' }).click()
   await expect(page.locator('.control')).toBeVisible(); expect(await calls(page, 'ir.transmit')).toHaveLength(1)
-  const bars = async () => (await calls(page, 'ui.bars')).at(-1); await expect.poll(bars).toEqual({ top: '#171d21', bottom: '#121518', light: false })
-  await page.locator('.deck').getByRole('button', { name: 'Ligar', exact: true }).click(); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#121518', light: false })
+  const bars = async () => (await calls(page, 'ui.bars')).at(-1); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#121518', light: false })
+  await page.locator('.deck').getByRole('button', { name: 'Desligar', exact: true }).click(); await expect.poll(bars).toEqual({ top: '#171d21', bottom: '#121518', light: false })
 })
 test('Android: avisa da versão nova uma vez por dia, e só se a pessoa deixar', async ({ page }) => {
   const asked = () => page.evaluate(() => (window as any).calls.filter((c: any) => c[0] === 'http').length)

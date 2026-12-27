@@ -9,7 +9,7 @@ import { haCaps, haState, suggestLinks } from '../../core/homeassistant/climate.
 import type { Decoded } from '../../core/ir/engine.ts'
 import { fmtTemp, MODE_NAME } from '../../core/state/describe.ts'
 import { SIM_HA_TOKEN, SIM_HA_URL } from '../../core/sim/house.ts'
-import { clampState, DEFAULT_STATE, type Capabilities } from '../../core/state/types.ts'
+import { clampState, DEFAULT_STATE, type AcState, type Capabilities } from '../../core/state/types.ts'
 import { DaikinClient, DAIKIN_CAPS } from '../../core/wifi/daikin.ts'
 import { GREE_CAPS } from '../../core/wifi/gree.ts'
 import { app, attempt, connectHa, forgetHa, haStatus, rev, saveSettings, settings, toast } from '../app.ts'
@@ -34,13 +34,15 @@ export function AddMenu() {
 }
 
 /** Último passo de qualquer caminho: nome, ambiente e salvar. */
-interface Draft { brand: string; model: string; modelId?: string; layout: string; caps: Capabilities; link: Link; name?: string; room?: string; learned?: LearnedSet['commands'] }
+/** `state`: o que acabou de ser enviado no teste. O aparelho já entra com esse estado, como estimado. */
+interface Draft { state?: AcState; brand: string; model: string; modelId?: string; layout: string; caps: Capabilities; link: Link; name?: string; room?: string; learned?: LearnedSet['commands'] }
 function Finish({ draft, onCancel }: { draft: Draft; onCancel: () => void }) {
   const rooms = [...new Set(['Sala', 'Quarto', 'Escritório', 'Cozinha', ...app.devices.list().map((d) => d.room)])].filter(Boolean), [name, setName] = useState(draft.name ?? ''), [room, setRoom] = useState(draft.room ?? '')
   const save = (e: Event) => { e.preventDefault(); void attempt(async () => {
-    const id = Math.random().toString(36).slice(2, 12), { learned, ...rest } = draft
+    const id = Math.random().toString(36).slice(2, 12), { learned, state, ...rest } = draft
     if (learned) await app.store.put('learned', id, { deviceId: id, commands: learned })
     const d = await app.devices.addDevice({ ...rest, id, name: name.trim() || `Ar ${draft.brand}`, room: room.trim() })
+    if (state) await app.devices.correct(d.id, state)
     location.hash = `ar-${d.id}`; toast(`${d.name} adicionado`)
   }) }
   return (
@@ -73,7 +75,7 @@ export function ModelFlow({ id }: { id?: string }) {
           <div class="acts"><button type="button" class="btn quiet" disabled={!em || !caps} onClick={() => attempt(async () => { await tryControl(model.control, caps!, em, true); setTried(true) })}><Icon n="ir" size={20} />Testar: ligar</button><button type="button" class="btn" disabled={!em || !caps} onClick={() => setFin(true)}>Continuar</button></div>
           {tried && <p>Sinal enviado. O ar ligou? Se sim, continue. Se não, confira a posição do emissor ou <a href={`#marca-${slug(model.brand)}`}>teste outros códigos</a>.</p>}</section>
       </div>
-      {fin && caps && <Finish onCancel={() => setFin(false)} draft={{ brand: model.brand, model: model.name, modelId: model.id, layout: model.layout, caps, link: { type: 'ir', control: model.control, emitterId: em } }} />}
+      {fin && caps && <Finish onCancel={() => setFin(false)} draft={{ ...(tried ? { state: testState(true) } : {}), brand: model.brand, model: model.name, modelId: model.id, layout: model.layout, caps, link: { type: 'ir', control: model.control, emitterId: em } }} />}
     </Page>)
   return (
     <Page title={brand ? `Modelos ${brand}` : 'Escolha a marca'} back={brand ? `marca-${id}` : 'inicio'}>
@@ -87,8 +89,9 @@ export function ModelFlow({ id }: { id?: string }) {
 }
 /** O celular, se ele emitir; senão, o primeiro emissor cadastrado. */
 const firstEmitter = () => { const l = [...app.devices.emitters.values()]; return (l.find((e) => e.type === 'phone') ?? l[0])?.id ?? '' }
+const testState = (power: boolean): AcState => ({ ...DEFAULT_STATE, power, mode: 'cool', temp: 23 })
 async function tryControl(control: IrControl, caps: Capabilities, emitterId: string, power: boolean) {
-  const s = clampState({ ...DEFAULT_STATE, power, mode: 'cool', temp: 23 }, caps), r = await buildSignals(control, app.devices.services, { id: 'teste', caps }, s, null), e = await app.devices.getEmitter(emitterId)
+  const s = clampState(testState(power), caps), r = await buildSignals(control, app.devices.services, { id: 'teste', caps }, s, null), e = await app.devices.getEmitter(emitterId)
   for (const x of r.signals) await e.send(x, { control, state: s, prev: null })
 }
 
@@ -117,7 +120,7 @@ export function BrandFlow({ id }: { id: string }) {
       <p>{c.fromBrand ? `Código ${i + 1} de ${list.length}, usado em ${brand} ${c.label}.` : `Código ${i + 1} de ${list.length}, comum a várias marcas (${c.label}).`} <button type="button" class="opt" onClick={() => setSwap(true)}><Icon n="ir" size={18} />{emitter.name}</button></p></div>
     <div class="dock">{sent === null ? <a class="pill" href={models}><span class="disc"><Icon n="search" size={24} /></span>Sei o código do modelo</a> : <>
       <button type="button" class="pill" disabled={busy} onClick={() => (i + 1 < list.length ? fire(i + 1, true) : move(list.length))}><span class="disc"><Icon n="close" size={24} /></span>Não, próximo</button>
-      <button type="button" class="pill yes" disabled={busy} onClick={() => attempt(async () => setFin({ brand, model: c.fromBrand ? `compatível com ${c.label}` : c.label, layout: c.layout, caps: await app.catalog.capabilities(c.control), link: { type: 'ir', control: c.control, emitterId: emitter.id } }))}><span class="disc"><Icon n="check" size={24} /></span>Sim, funcionou</button></>}</div>
+      <button type="button" class="pill yes" disabled={busy} onClick={() => attempt(async () => setFin({ state: testState(sent), brand, model: c.fromBrand ? `compatível com ${c.label}` : c.label, layout: c.layout, caps: await app.catalog.capabilities(c.control), link: { type: 'ir', control: c.control, emitterId: emitter.id } }))}><span class="disc"><Icon n="check" size={24} /></span>Sim, funcionou</button></>}</div>
   </>)
 }
 

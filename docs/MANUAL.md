@@ -2,17 +2,23 @@
 
 ## Adicionar um ar-condicionado
 
-**Início**, **Adicionar aparelho**. Escolha o caminho:
+Na tela inicial, toque na **marca**. Abre o teste do controle:
+
+1. Aponte para o ar e toque no botão grande. O ar deve ligar em 23 °C. Tocando de novo, deve desligar.
+2. Respondeu? **Sim, funcionou**, dê um nome e pronto. Não respondeu? **Não, próximo** envia o código seguinte.
+3. Se você tem o código do controle ou do aparelho, a lupa procura direto por ele.
+
+Os códigos da própria marca vêm primeiro; depois, os comuns a várias marcas.
+
+Em **Outras formas de adicionar**:
 
 | Situação | Caminho |
 |---|---|
 | Daikin ou Gree com Wi-Fi, Broadlink ou ponte na rede | **Procurar na rede** |
-| Você sabe a marca e o código do controle ou do aparelho | **Escolher marca e modelo** |
-| Só sabe a marca | **Não sei o modelo**: o aplicativo envia "ligar" com um código por vez e você diz quando o ar responder |
 | Tem o controle original e um emissor que capta sinais | **Aprender o controle original** |
 | O ar já está no Home Assistant | **Trazer do Home Assistant** |
 
-Para infravermelho é preciso um **emissor**. Se o seu celular tiver infravermelho, ele entra sozinho na lista como **Este celular**: escolha a marca e o modelo, aponte o topo do celular para o ar e use, sem acessório. A maioria dos celulares não tem; o aplicativo pergunta ao Android e avisa. Nesse caso, Broadlink, ponte ESP32 ou Tasmota fazem o mesmo papel, desde que tenham visão direta do ar.
+Para infravermelho é preciso um **emissor**. Se o seu celular tiver infravermelho, ele entra sozinho na lista como **Este celular**: aponte o topo do celular para o ar e use, sem acessório. A maioria dos celulares não tem; o aplicativo pergunta ao Android e avisa. Nesse caso, Broadlink, ponte ESP32 ou Tasmota fazem o mesmo papel, desde que tenham visão direta do ar.
 
 O celular só emite, não capta: para aprender um controle é preciso Broadlink ou ESP32.
 
@@ -28,14 +34,14 @@ Toque na faixa do estado para ver detalhes, **corrigir** o que o aplicativo most
 
 ## Usar o controle
 
-- **Controle original** segue a disposição de teclas da marca. **Moderno** usa um seletor circular e botões grandes. Os dois mostram só as funções que o modelo tem.
+- **Moderno**: arraste o arco para mudar a temperatura, ou use as setas. A cor da tela segue o modo: menta resfria, coral aquece, azul desumidifica. **Controle original** segue a disposição de teclas da marca. Os dois mostram só as funções que o modelo tem, e a unidade desenhada no alto mostra o sopro e as aletas.
 - Toques rápidos na temperatura viram um único envio com o valor final.
 - **Timer** programa ligar ou desligar uma vez.
 - **Siga-me** reenvia a temperatura medida por um sensor (Home Assistant ou Broadlink RM4) aos modelos que aceitam.
 
 ## Personalizar
 
-No controle, toque no ícone de ajustes: nome, ambiente, desenho, cor, fundo (cor do modo, neutro ou foto), temperatura ao ligar, atalhos, ordem e visibilidade dos botões, emissor e associação ao Home Assistant.
+O tema do aplicativo, escuro, claro ou automático, fica em **Ajustes**. O resto é por aparelho. No controle, toque no ícone de ajustes: nome, ambiente, desenho, cor, fundo (cor do modo, neutro ou foto), temperatura ao ligar, atalhos, ordem e visibilidade dos botões, emissor e associação ao Home Assistant.
 
 Ao associar um aparelho ao Home Assistant, o canal anterior vira **reserva** e é usado se o principal falhar.
 
@@ -57,7 +63,7 @@ Data, aparelho, comando, temperatura antes e depois, resultado, canal e se houve
 
 | Sintoma | O que verificar |
 |---|---|
-| O ar não reage ao infravermelho | Emissor apontado para o ar, sem obstáculo; teste outro código em **Não sei o modelo** |
+| O ar não reage ao infravermelho | Emissor apontado para o ar, sem obstáculo; toque na marca, na tela inicial, e teste outro código |
 | O ar liga quando deveria desligar | Alguns controles usam a mesma tecla para as duas coisas. Toque no estado e corrija |
 | Nada aparece na busca | Celular no mesmo Wi-Fi, sem rede de convidados nem isolamento entre aparelhos |
 | Broadlink recusa | Desligue *Bloquear dispositivo* no aplicativo da Broadlink |
@@ -68,6 +74,7 @@ Data, aparelho, comando, temperatura antes e depois, resultado, canal e se houve
 - Senhas e tokens são cifrados com AES-GCM. No Android, a chave fica no Android Keystore. No navegador, a chave não pode ser exportada, mas a proteção depende do próprio navegador.
 - Senhas não aparecem na tela depois de salvas, nem no histórico, nem na cópia de segurança.
 - Fora da rede da casa, o aplicativo só aceita https.
+- No Android, uma vez por dia o aplicativo pergunta ao GitHub qual é a versão mais nova. Vai só o pedido, sem dados seus ou dos aparelhos. Desliga em **Ajustes**, **Avisar quando sair versão nova**.
 - A busca na rede só começa quando você autoriza, e só pergunta quem está lá: não tenta senhas nem entra em aparelhos.
 
 ## Limites
