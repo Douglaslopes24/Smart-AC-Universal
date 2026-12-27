@@ -36,7 +36,7 @@ describe('atualização da base', () => {
   it('acrescenta modelos sem recompilar', async () => { const { catalog } = await app(), n = catalog.models.length; expect(await catalog.update('https://x.test/manifest.json', net(sha))).toEqual({ version: '9999.1', models: 1 }); expect(catalog.get('nova/x1')?.brand).toBe('Marca Nova'); expect(catalog.models.length).toBe(n + 1) })
   it('recusa arquivo adulterado, HTTP e protocolo desconhecido', async () => {
     const { catalog } = await app()
-    await expect(catalog.update('https://x.test/manifest.json', net('00'))).rejects.toThrow('assinatura')
+    await expect(catalog.update('https://x.test/manifest.json', net('00'))).rejects.toThrow('SHA-256')
     await expect(catalog.update('http://x.test/manifest.json', net(sha))).rejects.toThrow('HTTPS')
     await expect(catalog.install(pack.replace('COOLIX', 'INVENTADO'))).rejects.toThrow('INVENTADO')
     expect(catalog.version).toBe(catalogFile().version)
