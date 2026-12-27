@@ -110,6 +110,8 @@ const REPO = 'Douglaslopes24/Smart-AC-Universal'
 /** Sempre o APK da versão mais nova. */
 export const APK_URL = `https://github.com/${REPO}/releases/latest/download/smart-ac-universal.apk`
 export const REPO_URL = `https://github.com/${REPO}`
+/** Uma cópia web pode sair antes do APK (VITE_SEM_APK=1). Nela o link de baixar daria erro, então ele não aparece. */
+export const APK_OUT = import.meta.env.VITE_SEM_APK !== '1'
 export const newVersion = signal<string | null>(null)
 /** Pergunta ao GitHub qual é a versão publicada. Devolve a nova, ou null se esta já é a mais nova. */
 export async function checkUpdate(): Promise<string | null> {

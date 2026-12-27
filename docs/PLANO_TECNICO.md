@@ -10,6 +10,7 @@
 | Android | Casca nativa em Kotlin, sem bibliotecas de terceiros | Expõe só o que a web não alcança: emissor IR, UDP, HTTP local, BLE, Keystore e alarmes. |
 | Banco de modelos | JSON versionado + pacote de atualização com SHA-256 | Novos modelos chegam sem recompilar o aplicativo. |
 | Simulação | "Casa virtual" que fala os protocolos reais | O pulso IR gerado é decodificado de volta; UDP, HTTP e WebSocket passam pelo mesmo código de produção. |
+| Distribuição | APK assinado nos lançamentos do GitHub, com link fixo e aviso de versão nova | Instala sem loja nem conta. A chave de assinatura fica fora do repositório. |
 
 ## 2. Módulos
 

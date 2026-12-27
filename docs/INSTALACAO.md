@@ -44,7 +44,7 @@ Para publicar uma versão nova:
 1. Aumente `version` no `package.json` e conte as novidades em [`docs/NOVIDADES.md`](NOVIDADES.md).
 2. Envie para `main`. Depois dos testes no emulador, o lançamento sai publicado e os celulares recebem o aviso.
 
-Em outras branches, ou sem o segredo, o lançamento fica como rascunho e nada muda para quem usa.
+Só o `main` publica. Sem o segredo, a versão fica como rascunho, com o APK sem assinatura, e nada muda para quem usa. Depois de criar o segredo, rode o fluxo de novo em **Actions**, **Re-run all jobs**.
 
 Para assinar no computador, crie `android/keystore.properties`, que o git ignora, e rode `npm run android:assets && cd android && ./gradlew assembleRelease`:
 
@@ -64,6 +64,8 @@ keytool -genkeypair -keystore android/smartac.p12 -storetype PKCS12 -alias smart
 ## Versão web
 
 `npm run build` gera `dist/`, que qualquer servidor de arquivos entrega. O navegador não alcança UDP, Bluetooth da ponte nem infravermelho; fora da casa virtual, só o Home Assistant funciona. Se a página for servida por https, o Home Assistant também precisa de https.
+
+Para uma cópia que saia antes do APK, `VITE_SEM_APK=1 npm run build` tira o link de baixar da tela de instalação.
 
 ## Emissores
 

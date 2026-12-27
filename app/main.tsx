@@ -3,7 +3,7 @@ import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect, useLayoutEffect } from 'preact/hooks'
 import { hasAndroid, native, on } from '../core/platform/android.ts'
-import { app, boot, booting, dailyUpdateCheck, rev, settings } from './app.ts'
+import { APK_OUT, app, boot, booting, dailyUpdateCheck, rev, settings } from './app.ts'
 import { AddMenu, BrandFlow, DiscoverScreen, HomeAssistantScreen, LearnFlow, ModelFlow } from './screens/add.tsx'
 import { Control } from './screens/control.tsx'
 import { Emitters } from './screens/emitters.tsx'
@@ -61,7 +61,7 @@ function Shell() {
   if (booting.value) return <p class="boot">{booting.value === 'Abrindo' ? 'Abrindo o Smart AC Universal' : booting.value}{booting.value !== 'Abrindo' && <button class="btn" onClick={() => location.reload()}>Tentar de novo</button>}</p>
   return <>
     <nav class={`tabs ${docked(r) ? 'away' : ''}`} aria-label="Principal">{TABS.map(([id, text, icon]) => <a href={`#${id}`} aria-current={(TAB_OF[r] ?? 'inicio') === id ? 'page' : undefined}><Icon n={icon} /><span>{text}</span></a>)}</nav>
-    <div class="view">{app.mode === 'sim' && <p class="simbar"><a href="#simulador">Casa virtual: aparelhos simulados</a>{!hasAndroid() && <a href="#instalar"><Icon n="download" size={18} />Baixar o app</a>}</p>}<div key={r}>{screen(r)}</div></div>
+    <div class="view">{app.mode === 'sim' && <p class="simbar"><a href="#simulador">Casa virtual: aparelhos simulados</a>{!hasAndroid() && <a href="#instalar"><Icon n="download" size={18} />{APK_OUT ? 'Baixar o app' : 'App Android'}</a>}</p>}<div key={r}>{screen(r)}</div></div>
     <Toasts />
   </>
 }
