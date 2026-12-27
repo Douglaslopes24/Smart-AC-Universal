@@ -38,6 +38,12 @@ const pixel = (x: number, y: number) => {
 /** Quanto da tela mudou entre duas capturas, de 0 a 1, sem contar a barra de cima. */
 const changed = (a: Buffer, b: Buffer) => { let n = 0, d = 0; for (let i = Math.floor(a.length / 10); i < a.length; i += 97) { n++; if (Math.abs(a[i] - b[i]) > 8) d++ } return d / n }
 const near = (a: string, b: string) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 6)
+/** Redes que o Android tem agora, como "CELLULAR 10.0.2.15 principal, WIFI sem IPv4". */
+const nets = () => {
+  const t = sh('dumpsys', 'connectivity'), main = t.match(/Active default network: (\d+)/)?.[1], all = new Map<string, string>()
+  for (const l of t.split('\n')) { const id = l.match(/NetworkAgentInfo.*?network\{(\d+)\}/)?.[1], type = l.match(/Transports: ([A-Z_|]+)/)?.[1]; if (id && type) all.set(id, `${type} ${l.match(/LinkAddresses: \[[^\]]*?(\d+(?:\.\d+){3})\/\d+/)?.[1] ?? 'sem IPv4'}${id === main ? ' principal' : ''}`) }
+  return [...all.values()].join(', ') || 'nenhuma'
+}
 const shot = (name: string) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
 
 try {
@@ -67,9 +73,17 @@ try {
   // A rede do emulador pode demorar a ter caminho depois de ligar.
   await until('rede', () => /1 (packets )?received/.test(sh('ping', '-c', '1', '-W', '2', '10.0.2.2')), 60000).catch(() => console.log(`Sem ping para 10.0.2.2:\n${sh('ip', 'route', 'show', 'table', 'all')}`))
   const h = await p.call('http', { method: 'POST', url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' }, body: '{"é":1}' }); ok('http local com cabeçalho e corpo', h.ok && h.v.status === 200 && h.v.body === 'POST {"é":1}', h)
-  const no = await p.call('http', { url: 'http://10.0.2.2:8099/x' }); ok('http devolve o 401', no.ok && no.v.status === 401, no); web.close()
+  const no = await p.call('http', { url: 'http://10.0.2.2:8099/x' }); ok('http devolve o 401', no.ok && no.v.status === 401, no)
   const udp = createSocket('udp4'); udp.on('message', (d, r) => udp.send(Buffer.concat([Buffer.from('eco:'), d]), r.port, r.address)); await new Promise<void>((r) => udp.bind(8098, r))
-  const echo = await p.run(`(async () => { const { v: { id } } = await t_call('udp.open'); const got = new Promise((r) => { const old = window.__smartacEvent; window.__smartacEvent = (n, j) => { const m = JSON.parse(j); if (n === 'udp' && m.id === id) r(atob(m.data)); return old(n, j) } }); await t_call('udp.send', { id, data: btoa('oi'), host: '10.0.2.2', port: 8098 }); const v = await Promise.race([got, new Promise((r) => setTimeout(() => r('nada'), 6000))]); await t_call('udp.close', { id }); return v })()`); ok('UDP vai e volta', echo === 'eco:oi', echo); udp.close()
+  const echo = (): Promise<string> => p.run(`(async () => { const { v: { id } } = await t_call('udp.open'), old = window.__smartacEvent; const got = new Promise((r) => { window.__smartacEvent = (n, j) => { const m = JSON.parse(j); if (n === 'udp' && m.id === id) r(atob(m.data)); return old(n, j) } }); const s = await t_call('udp.send', { id, data: btoa('oi'), host: '10.0.2.2', port: 8098 }); const v = s.ok ? await Promise.race([got, new Promise((r) => setTimeout(() => r('sem resposta'), 6000))]) : s.v.message; window.__smartacEvent = old; await t_call('udp.close', { id }); return v })()`)
+  const first = await echo(); ok('UDP vai e volta', first === 'eco:oi', [first, nets()]); console.log(`    Redes: ${nets()}`)
+  // Quem chega em casa: o Wi-Fi acabou de conectar e ainda não é a rede principal. O aparelho tem de responder o tempo todo.
+  sh('svc', 'wifi', 'disable'); await until('Wi-Fi desligar', () => !nets().includes('WIFI')); const states = new Set<string>()
+  const both = async () => { const now = nets(), u = await echo(), w = await p.call('http', { url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' } }); states.add(now); if (u !== 'eco:oi' || w.v?.status !== 200) throw new Error(`Falhou: troca de rede ${JSON.stringify([now, u, w])}`) }
+  await both(); sh('svc', 'wifi', 'enable')
+  if (await until('Wi-Fi voltar', () => nets().includes('WIFI'), 45000).catch(() => false)) { for (let i = 0; i < 12; i++) { await both(); await sleep(500) } ok('aparelho responde durante a troca de rede', true) } else console.log('    O Wi-Fi do emulador não voltou: só a parte sem Wi-Fi foi testada')
+  for (const n of states) console.log(`    Redes: ${n}`)
+  udp.close(); web.close()
   ok('página não carrega nada de fora', await p.run(`fetch('https://example.com').then(() => false, () => true)`))
 
   const a = await p.call('alarm.sync', { alarms: [{ id: 'aberta', at: Date.now() + 3000 }] }); ok('alarme exato liberado', a.v.exact === true, a)

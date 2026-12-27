@@ -30,6 +30,22 @@ class BridgeTest {
         assertEquals("refused", Net.explain(ConnectException("Failed to connect").apply { initCause(Exception("connect failed: ECONNREFUSED")) }, "x").code)
         assertEquals("offline", Net.explain(ConnectException("Failed to connect to /10.0.0.2:80"), "x").code)
     }
+    @Test fun knowsWhoSharesTheNetwork() {
+        fun same(a: String, prefix: Int, b: String) = Net.inside(ip(a).address, prefix, ip(b).address)
+        assertTrue(same("192.168.1.20", 24, "192.168.1.99")); assertFalse(same("192.168.1.20", 24, "192.168.2.99"))
+        assertTrue(same("10.0.1.7", 22, "10.0.3.250")); assertFalse(same("10.0.1.7", 22, "10.0.4.1"))
+        assertTrue(same("172.16.5.9", 32, "172.16.5.9")); assertFalse(same("172.16.5.9", 32, "172.16.5.8"))
+        assertFalse(same("fe80::1", 64, "192.168.1.99"))
+        for (a in listOf("255.255.255.255", "224.0.0.251", "239.255.255.250", "ff02::fb")) assertTrue(a, Net.isGroup(ip(a)))
+        assertFalse(Net.isGroup(ip("192.168.1.255")))
+    }
+    @Test fun picksTheNetworkThatReachesTheDevice() {
+        val home = true; val default = false
+        assertEquals("aparelho na mesma rede do celular, ou busca", listOf(home, default), Net.order(local = true, homeReaches = true, vpnReaches = true))
+        assertEquals("Wi-Fi recém-conectado, ainda sem endereço", listOf(default), Net.order(local = false, homeReaches = false, vpnReaches = false))
+        assertEquals("em outro Wi-Fi, com VPN até a casa", listOf(default, home), Net.order(local = false, homeReaches = true, vpnReaches = true))
+        assertEquals("Wi-Fi sem internet, aparelho em outra faixa da casa", listOf(home, default), Net.order(local = false, homeReaches = true, vpnReaches = false))
+    }
     @Test fun nightIsReadFromTheSystem() {
         // UI_MODE_TYPE_NORMAL com claro, escuro e sem informação.
         assertFalse(Bridge.isNight(0x11)); assertTrue(Bridge.isNight(0x21)); assertFalse(Bridge.isNight(0x01))

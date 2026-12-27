@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Rede local: UDP para descoberta e Broadlink/Gree, HTTP para Daikin e pontes. */
 class Net(private val context: Context, private val emit: (String, JSONObject) -> Unit) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    private val sockets = ConcurrentHashMap<Int, DatagramSocket>()
+    private val sockets = ConcurrentHashMap<Int, Udp>()
     private val next = AtomicInteger(1)
     private val multicast by lazy {
         (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("smartac").apply { setReferenceCounted(false) }
@@ -41,6 +41,39 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
         return connectivity.activeNetwork?.takeIf(::local) ?: connectivity.allNetworks.firstOrNull(::local)
     }
 
+    /**
+     * Por onde tentar chegar a um endereço da casa, em ordem; null é a rota padrão do celular. Só há dúvida quando o Wi-Fi
+     * não é a rede principal: está sem internet, acabou de conectar ou há uma VPN ligada.
+     */
+    private fun ways(to: InetAddress): List<Network?> {
+        val main = connectivity.activeNetwork
+        val home = home()?.takeIf { it != main } ?: return listOf(null)
+        fun reaches(n: Network?) = n != null && connectivity.getLinkProperties(n)?.routes?.any { it.matches(to) } == true
+        val direct = connectivity.getLinkProperties(home)?.linkAddresses?.any { inside(it.address.address, it.prefixLength, to.address) } == true
+        val vpn = connectivity.getNetworkCapabilities(main)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true && reaches(main)
+        return order(direct || isGroup(to), reaches(home), vpn).map { if (it) home else null }
+    }
+
+    /** Usa o primeiro caminho que abrir. Se nenhum abrir, vale o erro do primeiro, que era o mais provável. */
+    private fun <T> firstOpen(ways: List<Network?>, use: (Network?) -> T): T {
+        var first: Exception? = null
+        for (way in ways) try { return use(way) } catch (e: Exception) {
+            Log.w("SmartAC", "Conexão falhou ${if (way != null) "pelo Wi-Fi" else "pela rota padrão"}: ${e.javaClass.simpleName} ${e.cause?.message ?: e.message}")
+            if (first == null) first = e
+        }
+        throw first!!
+    }
+
+    /** Um soquete da página. A rede de saída muda conforme o destino; as respostas chegam por qualquer uma. */
+    private class Udp(val socket: DatagramSocket) {
+        private var via: Network? = null
+        @Synchronized fun send(packet: DatagramPacket, way: Network?, main: Network?) {
+            val to = way ?: main.takeIf { via != null }
+            if (to != null && to != via) { to.bindSocket(socket); via = to }
+            socket.send(packet)
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun info(): JSONObject? {
         val address = home()?.let(connectivity::getLinkProperties)?.linkAddresses?.firstOrNull { it.address is Inet4Address } ?: return null
@@ -53,9 +86,8 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
 
     fun open(a: JSONObject): JSONObject {
         val socket = DatagramSocket(null).apply { reuseAddress = true; broadcast = a.optBoolean("broadcast"); bind(InetSocketAddress(a.optInt("port", 0))) }
-        runCatching { home()?.takeIf { it != connectivity.activeNetwork }?.bindSocket(socket) }
         val id = next.getAndIncrement()
-        sockets[id] = socket
+        sockets[id] = Udp(socket)
         runCatching { multicast.acquire() }
         Thread({
             val buffer = ByteArray(8192)
@@ -69,13 +101,16 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
     }
 
     fun send(a: JSONObject) {
-        val socket = sockets[a.getInt("id")] ?: throw BridgeError("offline", "A conexão já foi fechada")
+        val udp = sockets[a.getInt("id")] ?: throw BridgeError("offline", "A conexão já foi fechada")
         val data = Base64.decode(a.getString("data"), Base64.NO_WRAP)
-        try { socket.send(DatagramPacket(data, data.size, InetAddress.getByName(a.getString("host")), a.getInt("port"))) } catch (e: Exception) { throw explain(e, a.getString("host")) }
+        try {
+            val to = InetAddress.getByName(a.getString("host"))
+            firstOpen(ways(to)) { udp.send(DatagramPacket(data, data.size, to, a.getInt("port")), it, connectivity.activeNetwork) }
+        } catch (e: Exception) { throw explain(e, a.getString("host")) }
     }
 
     fun close(id: Int) {
-        sockets.remove(id)?.close()
+        sockets.remove(id)?.socket?.close()
         if (sockets.isEmpty()) runCatching { multicast.release() }
     }
 
@@ -85,14 +120,8 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
         val url = URL(a.getString("url"))
         val address = try { InetAddress.getByName(url.host) } catch (e: Exception) { throw explain(e, url.host) }
         requireSafe(url, address)
-        // Endereço da casa: primeiro pelo Wi-Fi, mesmo que o celular prefira os dados móveis. Se não abrir, pela rota
-        // padrão, que é o caminho de quem está fora e usa uma VPN.
-        val wifi = if (isPrivate(address) && !address.isLoopbackAddress) home()?.takeIf { it != connectivity.activeNetwork } else null
-        val c = try { connect(wifi, url, a) } catch (e: Exception) {
-            Log.w("SmartAC", "Conexão falhou${if (wifi != null) " pelo Wi-Fi" else ""}: ${e.javaClass.simpleName} ${e.message}")
-            if (wifi == null) throw explain(e, url.host)
-            try { connect(null, url, a) } catch (e2: Exception) { Log.w("SmartAC", "Conexão falhou pela rota padrão: ${e2.javaClass.simpleName} ${e2.message}"); throw explain(e2, url.host) }
-        }
+        val ways = if (isPrivate(address) && !address.isLoopbackAddress) ways(address) else listOf(null)
+        val c = try { firstOpen(ways) { connect(it, url, a) } } catch (e: Exception) { throw explain(e, url.host) }
         try {
             if (a.has("body")) c.outputStream.use { it.write(a.getString("body").toByteArray()) }
             val status = c.responseCode
@@ -129,6 +158,22 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
             val mask = if (prefix <= 0) 0 else -1 shl (32 - prefix)
             val r = v or mask.inv()
             return listOf(24, 16, 8, 0).joinToString(".") { ((r ushr it) and 255).toString() }
+        }
+
+        /** O endereço está na mesma rede de quem tem este IP e esta máscara? */
+        fun inside(ip: ByteArray, prefix: Int, other: ByteArray) = ip.size == other.size && (0 until prefix).all { ((ip[it / 8].toInt() xor other[it / 8].toInt()) shr (7 - it % 8)) and 1 == 0 }
+
+        /** Mensagem para todos da rede, usada para procurar aparelhos. */
+        fun isGroup(a: InetAddress) = a.isMulticastAddress || a.address.all { it == (-1).toByte() }
+
+        /** Ordem dos caminhos: true é a rede da casa, false é a rota padrão. [local]: aparelho na mesma rede do celular, ou busca. */
+        fun order(local: Boolean, homeReaches: Boolean, vpnReaches: Boolean) = when {
+            local -> listOf(true, false)
+            // Wi-Fi que ainda não recebeu endereço: por ele nada sai.
+            !homeReaches -> listOf(false)
+            // Fora de casa, em outro Wi-Fi, com a VPN levando até a casa.
+            vpnReaches -> listOf(false, true)
+            else -> listOf(true, false)
         }
 
         fun isPrivate(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || (a is Inet6Address && (a.address[0].toInt() and 0xfe) == 0xfc)
