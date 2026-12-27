@@ -22,7 +22,7 @@ async function attach() {
   let n = 0; const wait = new Map<number, (v: any) => void>()
   ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); wait.get(m.id)?.(m) }
   const run = async (expression: string): Promise<any> => { const id = ++n, m: any = await new Promise((r) => { wait.set(id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })) }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails.text); return m.result?.result?.value }
-  await until('interface', () => run(`!!document.querySelector('.tabs')`))
+  await until('interface', () => run(`!!document.querySelector('.tabs')`), 60000).catch(async (e) => { console.log('Navegador:', await run('navigator.userAgent'), '\nPágina:', await run('document.body.innerText')); throw e })
   await run(`window.t_call = (m, a = {}) => new Promise((ok) => { const id = 900000 + Math.floor(Math.random() * 1e5), old = window.__smartac; window.__smartac = (i, good, j) => { if (i === id) { window.__smartac = old; ok({ ok: good, v: JSON.parse(j) }) } else old(i, good, j) }; SmartACNative.call(id, m, JSON.stringify(a)) }); 1`)
   return { run, call: (m: string, a: object = {}) => run(`t_call(${JSON.stringify(m)}, ${JSON.stringify(a)})`), close: () => ws.close() }
 }
@@ -60,5 +60,5 @@ try {
   const text = log(); ok('sem falhas nem erros de script', !/FATAL EXCEPTION|Uncaught|Tempo esgotado/.test(text), text.match(/.*(FATAL EXCEPTION|Uncaught|Tempo esgotado).*/)?.[0])
   console.log(`\n${checks} verificações passaram`)
   process.exit(0)
-} catch (e: any) { console.error(e.message); try { shot('falha') } catch { /* sem tela */ } process.exitCode = 1 } finally { writeFileSync(`${out}logcat.txt`, adb('logcat', '-d')) }
+} catch (e: any) { console.error(e.message); console.log(log().split('\n').slice(-60).join('\n')); try { shot('falha') } catch { /* sem tela */ } process.exitCode = 1 } finally { writeFileSync(`${out}logcat.txt`, adb('logcat', '-d')) }
 process.exit()
