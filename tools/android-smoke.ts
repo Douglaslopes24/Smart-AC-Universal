@@ -13,6 +13,8 @@ mkdirSync(out, { recursive: true })
 const adb = (...a: string[]) => execFileSync('adb', a, { maxBuffer: 1 << 26 }), sh = (...a: string[]) => adb('shell', ...a).toString().trim(), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async <T>(what: string, f: () => T | Promise<T>, ms = 30000): Promise<NonNullable<T>> => { for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v as NonNullable<T> } throw new Error(`Tempo esgotado: ${what}`) }
 const log = () => adb('logcat', '-d', '-s', 'SmartAC:*', 'AndroidRuntime:E', 'chromium:*').toString()
+/** O aplicativo caiu? Só ele: o uiautomator, que o teste usa para olhar a tela, às vezes cai sozinho ao sair. */
+const crashed = () => new RegExp(`AndroidRuntime: Process: ${PKG.replace(/\./g, '\\.')}\\b`).test(log())
 let checks = 0
 const ok = (name: string, v: unknown, detail?: unknown) => { if (!v) throw new Error(`Falhou: ${name} ${detail === undefined ? '' : JSON.stringify(detail)}`); checks++; console.log(`ok  ${name}`) }
 
@@ -77,14 +79,14 @@ try {
   await p.call('alarm.sync', { alarms: [{ id: 'fechada', at: Date.now() + 50000 }] }); p.close()
   sh('input', 'keyevent', 'HOME'); await sleep(1000); await until('sistema encerrar o aplicativo', () => { sh('am', 'kill', PKG); try { return !sh('pidof', PKG) } catch { return true } }, 40000); ok('aplicativo encerrado pelo sistema', true)
   await until('alarme com o aplicativo fechado', () => log().includes('Automação encerrada: fechada, sem tela'), 110000); ok('alarme roda com o aplicativo fechado', true)
-  const text = log(); ok('sem falhas nem erros de script', !/FATAL EXCEPTION|Uncaught|Tempo esgotado/.test(text), text.match(/.*(FATAL EXCEPTION|Uncaught|Tempo esgotado).*/)?.[0])
+  const text = log(); ok('sem falhas nem erros de script', !crashed() && !/Uncaught|Tempo esgotado/.test(text), text.match(/.*(FATAL EXCEPTION|Uncaught|Tempo esgotado).*/)?.[0])
   if (process.argv[3]) {
     const screen = () => { sh('uiautomator', 'dump', '/sdcard/tela.xml'); return sh('cat', '/sdcard/tela.xml') }
     adb('uninstall', PKG); adb('install', process.argv[3]); adb('logcat', '-c')
     const pack = sh('dumpsys', 'package', PKG); ok('APK de lançamento não aceita depuração', !/DEBUGGABLE/.test(pack)); console.log(`    ${pack.match(/versionCode=\d+/)?.[0]} ${pack.match(/versionName=\S+/)?.[0]}`)
     sh('am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await until('tela inicial do lançamento', () => screen().includes('Qual é a marca do seu ar?'), 90000); shot('4-lancamento'); ok('APK de lançamento abre na escolha da marca', true)
     const [, l, t, r, b] = screen().match(/"LG"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)!.map(Number); sh('input', 'tap', String((l + r) >> 1), String((t + b) >> 1))
-    await until('teste da marca', () => screen().includes('Falta quem emita o sinal')); shot('5-marca'); ok('tocar na marca abre o teste e diz que falta emissor', true); ok('lançamento sem falhas', !/FATAL EXCEPTION/.test(log()))
+    await until('teste da marca', () => screen().includes('Falta quem emita o sinal')); shot('5-marca'); ok('tocar na marca abre o teste e diz que falta emissor', true); ok('lançamento sem falhas', !crashed())
   }
   console.log(`\n${checks} verificações passaram`)
   process.exit(0)
