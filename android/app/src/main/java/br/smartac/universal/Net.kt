@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
@@ -66,12 +67,15 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
 
     /** Um soquete da página. A rede de saída muda conforme o destino; as respostas chegam por qualquer uma. */
     private class Udp(val socket: DatagramSocket) {
+        // Pelo próprio soquete, a troca de rede esperaria a leitura em andamento, que só termina quando chega resposta.
+        private val handle = ParcelFileDescriptor.fromDatagramSocket(socket)
         private var via: Network? = null
         @Synchronized fun send(packet: DatagramPacket, way: Network?, main: Network?) {
             val to = way ?: main.takeIf { via != null }
-            if (to != null && to != via) { to.bindSocket(socket); via = to }
+            if (to != null && to != via) { to.bindSocket(handle.fileDescriptor); via = to }
             socket.send(packet)
         }
+        fun close() { socket.close(); handle.close() }
     }
 
     @Suppress("DEPRECATION")
@@ -110,7 +114,7 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
     }
 
     fun close(id: Int) {
-        sockets.remove(id)?.socket?.close()
+        sockets.remove(id)?.close()
         if (sockets.isEmpty()) runCatching { multicast.release() }
     }
 

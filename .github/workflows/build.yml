@@ -65,6 +65,7 @@ jobs:
   emulador:
     needs: apk
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix: { api: [31, 35] }

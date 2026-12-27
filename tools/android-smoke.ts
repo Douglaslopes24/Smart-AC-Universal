@@ -10,7 +10,7 @@ import { createSocket } from 'node:dgram'
 
 const PKG = 'br.smartac.universal', out = new URL('../smoke/', import.meta.url).pathname
 mkdirSync(out, { recursive: true })
-const adb = (...a: string[]) => execFileSync('adb', a, { maxBuffer: 1 << 26 }), sh = (...a: string[]) => adb('shell', ...a).toString().trim(), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const adb = (...a: string[]) => execFileSync('adb', a, { maxBuffer: 1 << 26, timeout: 120000 }), sh = (...a: string[]) => adb('shell', ...a).toString().trim(), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async <T>(what: string, f: () => T | Promise<T>, ms = 30000): Promise<NonNullable<T>> => { for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v as NonNullable<T> } throw new Error(`Tempo esgotado: ${what}`) }
 const log = () => adb('logcat', '-d', '-s', 'SmartAC:*', 'AndroidRuntime:E', 'chromium:*').toString()
 /** O aplicativo caiu? Só ele: o uiautomator, que o teste usa para olhar a tela, às vezes cai sozinho ao sair. */
@@ -25,7 +25,7 @@ async function attach() {
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, f) => { ws.onopen = r; ws.onerror = f })
   let n = 0; const wait = new Map<number, (v: any) => void>()
   ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); wait.get(m.id)?.(m) }
-  const run = async (expression: string): Promise<any> => { const id = ++n, m: any = await new Promise((r) => { wait.set(id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })) }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails.text); return m.result?.result?.value }
+  const run = async (expression: string): Promise<any> => { const id = ++n, m: any = await new Promise((r, f) => { const limit = setTimeout(() => f(new Error(`A página não respondeu: ${expression.slice(0, 80)}`)), 60000); wait.set(id, (v) => { clearTimeout(limit); r(v) }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })) }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails.text); return m.result?.result?.value }
   await until('interface', () => run(`!!document.querySelector('.tabs')`), 60000).catch(async (e) => { console.log('Navegador:', await run('navigator.userAgent'), '\nPágina:', await run('document.body.innerText')); throw e })
   await run(`window.t_call = (m, a = {}) => new Promise((ok) => { const id = 900000 + Math.floor(Math.random() * 1e5), old = window.__smartac; window.__smartac = (i, good, j) => { if (i === id) { window.__smartac = old; ok({ ok: good, v: JSON.parse(j) }) } else old(i, good, j) }; SmartACNative.call(id, m, JSON.stringify(a)) }); 1`)
   return { run, call: (m: string, a: object = {}) => run(`t_call(${JSON.stringify(m)}, ${JSON.stringify(a)})`), close: () => ws.close() }
@@ -77,12 +77,28 @@ try {
   const udp = createSocket('udp4'); udp.on('message', (d, r) => udp.send(Buffer.concat([Buffer.from('eco:'), d]), r.port, r.address)); await new Promise<void>((r) => udp.bind(8098, r))
   const echo = (): Promise<string> => p.run(`(async () => { const { v: { id } } = await t_call('udp.open'), old = window.__smartacEvent; const got = new Promise((r) => { window.__smartacEvent = (n, j) => { const m = JSON.parse(j); if (n === 'udp' && m.id === id) r(atob(m.data)); return old(n, j) } }); const s = await t_call('udp.send', { id, data: btoa('oi'), host: '10.0.2.2', port: 8098 }); const v = s.ok ? await Promise.race([got, new Promise((r) => setTimeout(() => r('sem resposta'), 6000))]) : s.v.message; window.__smartacEvent = old; await t_call('udp.close', { id }); return v })()`)
   const first = await echo(); ok('UDP vai e volta', first === 'eco:oi', [first, nets()]); console.log(`    Redes: ${nets()}`)
-  // Quem chega em casa: o Wi-Fi acabou de conectar e ainda não é a rede principal. O aparelho tem de responder o tempo todo.
-  sh('svc', 'wifi', 'disable'); await until('Wi-Fi desligar', () => !nets().includes('WIFI')); const states = new Set<string>()
-  const both = async () => { const now = nets(), u = await echo(), w = await p.call('http', { url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' } }); states.add(now); if (u !== 'eco:oi' || w.v?.status !== 200) throw new Error(`Falhou: troca de rede ${JSON.stringify([now, u, w])}`) }
-  await both(); sh('svc', 'wifi', 'enable')
-  if (await until('Wi-Fi voltar', () => nets().includes('WIFI'), 45000).catch(() => false)) { for (let i = 0; i < 12; i++) { await both(); await sleep(500) } ok('aparelho responde durante a troca de rede', true) } else console.log('    O Wi-Fi do emulador não voltou: só a parte sem Wi-Fi foi testada')
-  for (const n of states) console.log(`    Redes: ${n}`)
+  // O aparelho tem de responder em cada situação de rede, e não só com o Wi-Fi perfeito.
+  const answers = async (when: string) => {
+    for (let again = false; ; again = true) {
+      const before = nets(), u = await echo(), w = await p.call('http', { url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' } }), after = nets()
+      if (u === 'eco:oi' && w.v?.status === 200) return before
+      // A rede trocou bem no meio do pedido: vale repetir uma vez, como o aplicativo faz. Com a rede parada, não.
+      if (before === after || again) throw new Error(`Falhou: ${when} ${JSON.stringify([before, after, u, w])}`)
+    }
+  }
+  /** Liga ou desliga o Wi-Fi e espera a rede ficar como se quer. Emulador que não chega lá não reprova o aplicativo. */
+  const wifi = async (on: boolean, want: RegExp, when: string) => {
+    sh('svc', 'wifi', on ? 'enable' : 'disable'); const seen = new Set<string>(); let there = false
+    for (const end = Date.now() + 45000; !there && Date.now() < end; await sleep(300)) { const n = nets(); if (on && n.includes('WIFI')) seen.add(await answers(`${when}, conectando`)); there = want.test(n) }
+    if (there) { for (let i = 0; i < 3; i++) seen.add(await answers(when)); ok(`aparelho responde: ${when}`, true) } else console.log(`    Não testado, o emulador não chegou a este estado: ${when}`)
+    console.log(`    Redes: ${[...seen, nets()].filter((n, i, l) => l.indexOf(n) === i).join(' > ')}`)
+  }
+  const portal = ['http_url', 'https_url', 'fallback_url', 'other_fallback_urls'].map((k) => `captive_portal_${k}`)
+  await wifi(false, /^(?!.*WIFI).*principal/, 'sem Wi-Fi, pelos dados móveis')
+  for (const k of portal) sh('settings', 'put', 'global', k, 'http://127.0.0.1:1/')
+  await wifi(true, /CELLULAR \S+ principal.*WIFI \d|WIFI \d+\S+,.*principal/, 'Wi-Fi sem internet')
+  for (const k of portal) sh('settings', 'delete', 'global', k)
+  sh('svc', 'wifi', 'disable'); await until('Wi-Fi desligar', () => !nets().includes('WIFI')); await wifi(true, /WIFI \S+ principal/, 'Wi-Fi de volta')
   udp.close(); web.close()
   ok('página não carrega nada de fora', await p.run(`fetch('https://example.com').then(() => false, () => true)`))
 
