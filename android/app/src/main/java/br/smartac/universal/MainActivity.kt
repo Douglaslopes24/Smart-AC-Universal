@@ -54,11 +54,12 @@ class MainActivity : Activity() {
         setContentView(frame)
         // Abre já com as cores da última vez, para a tela não piscar.
         getPreferences(MODE_PRIVATE).run { paintBars(getInt("top", getColor(R.color.ground)), getInt("bottom", getColor(R.color.ground)), getBoolean("light", false)) }
-        if (Page.chrome() in 1..83) return oldBrowser(frame)
+        if (tooOld()) return oldBrowser(frame)
         if (state == null || own.view.restoreState(state) == null) own.load()
     }
 
     /** A interface precisa do Chrome 84 ou mais novo; quem fornece isso é um componente que a loja atualiza. */
+    private fun tooOld() = Page.chrome() in 1..83
     private fun oldBrowser(frame: FrameLayout) {
         frame.removeAllViews()
         frame.addView(Button(this).apply {
@@ -101,7 +102,10 @@ class MainActivity : Activity() {
     override fun onDestroy() { if (page === own) page = null; own.destroy(); super.onDestroy() }
 
     @Deprecated("Compatível com todas as versões suportadas")
-    override fun onBackPressed() { if (own.view.canGoBack()) own.view.goBack() else @Suppress("DEPRECATION") super.onBackPressed() }
+    override fun onBackPressed() {
+        if (tooOld()) @Suppress("DEPRECATION") return super.onBackPressed()
+        own.back { handled -> if (!handled) { if (own.view.canGoBack()) own.view.goBack() else @Suppress("DEPRECATION") super.onBackPressed() } }
+    }
 
     /** Pede permissões e espera a resposta. Chamado fora da linha principal. */
     @Synchronized fun ask(names: Array<String>): Boolean {

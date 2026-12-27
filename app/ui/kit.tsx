@@ -1,10 +1,13 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { hasAndroid, on } from '../../core/platform/android.ts'
 import { toasts } from '../app.ts'
 import { Icon, type IconName } from './icons.tsx'
 
 export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ComponentChildren; wide?: boolean }) {
-  const r = useRef<HTMLDialogElement>(null)
+  const r = useRef<HTMLDialogElement>(null), close = useRef(onClose); close.current = onClose
+  // No Android, o gesto de voltar chega pela ponte: com o painel aberto, só fecha o painel.
+  useLayoutEffect(() => (hasAndroid() ? on('back', () => close.current()) : undefined), [])
   useEffect(() => { const d = r.current!; if (!d.open) d.showModal(); return () => d.close() }, [])
   return (
     <dialog ref={r} class={`sheet ${wide ? 'wide' : ''}`} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose() }} onClick={(e) => { if (e.target === r.current) onClose() }}>

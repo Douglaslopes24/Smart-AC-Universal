@@ -86,6 +86,23 @@ test('mostrador: arrastar e teclado mudam a temperatura; tocar no centro não mu
   await app.mouse.move(...at(138, 270)); await app.mouse.down(); await app.mouse.move(...at(138, 60), { steps: 6 }); await app.mouse.up(); await expect(dial).toHaveAttribute('aria-valuenow', String(max))
   await dial.focus(); await app.keyboard.press('ArrowDown'); await expect(dial).toHaveAttribute('aria-valuenow', String(max - 0.5))
 })
+test('mostrador no toque: o arco muda a temperatura sem rolar; o meio e a parte de baixo rolam sem mudar', async ({ browser }) => {
+  const c = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true }), p = await c.newPage(), cdp = await c.newCDPSession(p); await p.goto('/'); await expect(p.locator('.strip')).toHaveCount(4); await open(p, 'Ar da suíte')
+  const dial = temp(p), now = async () => [await dial.getAttribute('aria-valuenow'), await p.evaluate(() => scrollY)] as const
+  const touch = (type: string, at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: at ? [at] : [] })
+  /** Desliza o dedo passo a passo, a partir de um ponto do mostrador; o navegador decide se rola. */
+  const swipe = async (r: number, deg: number, dx: number, dy: number) => {
+    await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(80); const b = (await dial.boundingBox())!, z = b.width / 320, x = b.x + (160 + r * Math.cos((deg * Math.PI) / 180)) * z, y = b.y + (156 + r * Math.sin((deg * Math.PI) / 180)) * z
+    await touch('touchStart', { x, y }); for (let i = 1; i <= 10; i++) { await touch('touchMove', { x: x + (dx * i) / 10, y: y + (dy * i) / 10 }); await p.waitForTimeout(12) } await touch('touchEnd'); await p.waitForTimeout(200)
+  }
+  const [start] = await now()
+  await swipe(20, 90, 0, -120); expect((await now())[0]).toBe(start); expect((await now())[1]).toBeGreaterThan(60)
+  await swipe(110, 130, 0, -100); expect((await now())[0]).toBe(start); expect((await now())[1]).toBeGreaterThan(40)
+  await swipe(138, 190, 40, -90); expect((await now())[0]).not.toBe(start); expect((await now())[1]).toBe(0)
+  // Desligado, deslizar por cima do arco também só rola; tocar nele oferece ligar.
+  await power(p, 'Desligar').click(); await expect(p.locator('.control')).toHaveClass(/m-off/); await swipe(138, 270, 0, -100); expect((await now())[1]).toBeGreaterThan(40); await expect(p.locator('.toast')).toHaveCount(0)
+  await p.evaluate(() => scrollTo(0, 0)); const b = (await dial.boundingBox())!; await p.touchscreen.tap(b.x + b.width / 2, b.y + ((156 - 138) * b.width) / 320); await expect(p.locator('.toast')).toContainText('Ligue o aparelho'); await c.close()
+})
 test('tema claro e escuro: escuro de início, a escolha fica guardada', async ({ app }) => {
   const bg = () => app.evaluate(() => getComputedStyle(document.body).backgroundColor); expect(await bg()).toBe('rgb(6, 8, 11)')
   await go(app, 'ajustes'); await app.getByRole('radio', { name: 'Claro' }).click(); await expect.poll(bg).toBe('rgb(238, 243, 241)'); await app.reload(); await expect.poll(bg).toBe('rgb(238, 243, 241)')

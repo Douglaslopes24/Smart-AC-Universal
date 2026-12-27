@@ -48,7 +48,11 @@ class Page(private val context: Context, activity: MainActivity? = null) {
     fun destroy() { alive = false; bridge.close(); pool.shutdownNow(); view.removeJavascriptInterface("SmartACNative"); view.stopLoading(); view.destroy() }
 
     /** Entrega o alarme à página aberta; ela responde se está no modo que cuida de automações. */
-    fun alarm(id: String, handled: (Boolean) -> Unit) = view.evaluateJavascript(script("window.__smartacEvent", "alarm", JSONObject().put("id", id))) { handled(it == "true") }
+    fun alarm(id: String, handled: (Boolean) -> Unit) = offer("alarm", JSONObject().put("id", id), handled)
+    /** O gesto de voltar fecha primeiro o painel aberto na página, se houver um. */
+    fun back(handled: (Boolean) -> Unit) = offer("back", JSONObject(), handled)
+    /** Avisa a página e recebe de volta se alguém lá atendeu. */
+    private fun offer(name: String, json: JSONObject, handled: (Boolean) -> Unit) = view.evaluateJavascript(script("window.__smartacEvent", name, json)) { handled(it == "true") }
 
     /** O sistema trocou entre claro e escuro. O navegador interno antigo não conta isso à página. */
     fun night(on: Boolean) = emit("night", JSONObject().put("on", on))

@@ -111,21 +111,23 @@ const arc = (r: number, a: number, b: number) => `M${at(r, a)}A${r} ${r} 0 ${b -
 const blank = (live: LiveState) => live.confidence === 'unknown' && !live.pending
 const show = (live: LiveState, t: number) => (blank(live) ? '--' : String(t).replace('.', ','))
 const wake = (d: Device) => toast('Ligue o aparelho para ajustar', 'info', { label: 'Ligar', run: () => togglePower(d) })
+/** O arco prende o dedo e muda a temperatura; no resto do mostrador, deslizar rola a página. Isso é feito no touchstart porque touch-action não separa as partes de um SVG em toda WebView. */
 export function Dial({ d, live }: { d: Device; live: LiveState }) {
   const s = live.state, { min, max, step } = d.caps.temp, [drag, setDrag] = useState<number | null>(null), box = useRef<SVGSVGElement>(null), id = useId()
   const t = drag ?? s.temp, k = Math.max(0, Math.min(1, (t - min) / (max - min)))
-  /** Raio e temperatura do ponto tocado. */
-  const point = (e: PointerEvent) => {
-    const b = box.current!.getBoundingClientRect(), z = 320 / b.width, x = (e.clientX - b.left) * z - CX, y = (e.clientY - b.top) * z - CY
+  /** Temperatura do ponto tocado; `on` diz se ele está no arco, com folga para o dedo. */
+  const point = (e: { clientX: number; clientY: number }) => {
+    const b = box.current!.getBoundingClientRect(), z = 320 / b.width, x = (e.clientX - b.left) * z - CX, y = (e.clientY - b.top) * z - CY, r = Math.hypot(x, y)
     const g = ((Math.atan2(y, x) * 180) / Math.PI - FROM + 720) % 360, part = g <= SPAN ? g / SPAN : g > SPAN + (360 - SPAN) / 2 ? 0 : 1
-    return { r: Math.hypot(x, y), t: min + Math.round((part * (max - min)) / step) * step }
+    return { on: r > 74 && r < 156 && (g < SPAN + 14 || g > 346), t: min + Math.round((part * (max - min)) / step) * step }
   }
   const set = (v: number) => { const n = Math.max(min, Math.min(max, v)); if (!s.power) return wake(d); if (n !== s.temp) send(d, { temp: n }) }
   const caption = blank(live) ? 'Toque em Ligar' : !s.power ? 'Desligado' : s.roomTemp !== null ? `Ambiente ${fmtTemp(Math.round(s.roomTemp * 10) / 10)}` : MODE_NAME[s.mode]
   return (
     <svg ref={box} class={`dial ${s.power ? 'on' : 'off'} c-${live.confidence} ${blank(live) ? 'blank' : ''} ${drag !== null ? 'drag' : ''}`} viewBox="0 0 320 250" role="slider" tabindex={0} aria-label="Temperatura" aria-valuemin={min} aria-valuemax={max} aria-valuenow={t} aria-valuetext={`${String(t).replace('.', ',')} graus`}
       onKeyDown={(e) => { const v = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step }[e.key]; if (v) { e.preventDefault(); set(s.temp + v) } }}
-      onPointerDown={(e) => { const p = point(e); if (p.r < 74 || p.r > 156) return; if (!s.power) return wake(d); box.current!.setPointerCapture(e.pointerId); setDrag(p.t) }}
+      onClick={(e) => { if (!s.power && point(e).on) wake(d) }} onTouchStart={(e) => { if (s.power && point(e.touches[0]).on) e.preventDefault() }}
+      onPointerDown={(e) => { const p = point(e); if (!s.power || !p.on) return; box.current!.setPointerCapture(e.pointerId); setDrag(p.t) }}
       onPointerMove={(e) => { if (drag !== null) setDrag(point(e).t) }} onPointerUp={() => { if (drag !== null) { set(drag); setDrag(null) } }} onPointerCancel={() => setDrag(null)}>
       <defs><linearGradient id={`${id}f`} x1="0" y1="0" x2="0" y2="1"><stop offset=".5" stop-color="#fff" /><stop offset=".94" stop-color="#000" /></linearGradient><mask id={`${id}m`} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="250"><rect width="320" height="250" fill={`url(#${id}f)`} /></mask></defs>
       <circle cx={CX} cy={CY} r="84" class="core" />

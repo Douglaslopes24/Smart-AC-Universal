@@ -172,7 +172,7 @@ input::placeholder{color:var(--dim);opacity:.75}
 .remote :focus-visible{outline-color:var(--rink)}
 
 /* Controle moderno */
-.dial{width:min(100%,318px);margin-top:clamp(58px,17.5vw,74px);touch-action:none;cursor:pointer;overflow:visible;color:var(--mt)}
+.dial{width:min(100%,318px);margin-top:clamp(58px,17.5vw,74px);touch-action:manipulation;cursor:pointer;overflow:visible;color:var(--mt)}
 .dial path,.dial circle{fill:none;transition:stroke-dasharray .35s,stroke .4s}.dial .t1{stroke:var(--glass);stroke-width:11}.dial .f1{stroke:var(--m);stroke-width:11}.dial .t2{stroke:var(--glass);stroke-width:32}.dial .f2{stroke:var(--m);stroke-width:32;opacity:.86}
 .dial .core{fill:var(--bg);opacity:.62}.needle{transform-origin:160px 156px;transition:transform .35s}.dial.drag *{transition:none}.dial .knob{fill:var(--m)}.dial .dot,.dial .tip{fill:#f1f7f4}
 .dial .temp{fill:var(--ink);font-size:60px;font-weight:600;text-anchor:middle}.dial .cap{fill:var(--ink);opacity:.78;font-size:18px;text-anchor:middle}.dial .icon{opacity:.16}

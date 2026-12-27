@@ -75,6 +75,8 @@ try {
   await p.run(`location.hash = 'simulador'`); await p.run(`localStorage.setItem('smartac:mode', 'sim'); location.hash = 'inicio'; location.reload()`); p.close(); await sleep(1500)
   p = await attach(); await until('casa virtual', () => p.run(`document.querySelectorAll('.strip').length === 4`)); await sleep(1500); ok('casa virtual roda no Android', true); shot('2-casa-virtual')
   await p.run(`document.querySelector('.strip h3 a').click()`); await sleep(1500); shot('3-controle')
+  await p.run(`document.querySelector('.conf').click()`); await until('painel do estado', () => p.run(`!!document.querySelector('dialog[open]')`)); sh('input', 'keyevent', 'BACK'); await until('voltar fechar o painel', () => p.run(`!document.querySelector('dialog') && location.hash.startsWith('#ar-')`))
+  sh('input', 'keyevent', 'BACK'); await until('voltar ao início', () => p.run(`location.hash === '#inicio' && !!document.querySelector('.strip')`)); ok('voltar fecha o painel e, na vez seguinte, sai da tela', true)
   await p.run(`localStorage.setItem('smartac:mode', 'real')`)
   await p.call('alarm.sync', { alarms: [{ id: 'fechada', at: Date.now() + 50000 }] }); p.close()
   sh('input', 'keyevent', 'HOME'); await sleep(1000); await until('sistema encerrar o aplicativo', () => { sh('am', 'kill', PKG); try { return !sh('pidof', PKG) } catch { return true } }, 40000); ok('aplicativo encerrado pelo sistema', true)

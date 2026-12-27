@@ -59,6 +59,10 @@ test('Android: tema automático segue o claro e o escuro do sistema, avisado pel
   const night = (on: boolean) => page.evaluate((v) => (window as any).__smartacEvent('night', JSON.stringify({ on: v })), on)
   await night(false); await expect(html).toHaveClass(/t-light/); await expect.poll(async () => (await bars()).light).toBe(true); await night(true); await expect(html).not.toHaveClass(/t-light/); await expect.poll(async () => (await bars()).light).toBe(false)
 })
+test('Android: o gesto de voltar fecha o painel aberto antes de sair da tela', async ({ page }) => {
+  await page.addInitScript(shell, { ir: true }); await page.goto('/#marca-lg'); await page.locator('.ask').getByRole('button', { name: 'Este celular' }).click(); await expect(page.locator('dialog')).toBeVisible()
+  const back = () => page.evaluate(() => (window as any).__smartacEvent('back', '{}')); expect(await back()).toBe(true); await expect(page.locator('dialog')).toHaveCount(0); expect(await back()).toBe(false); expect(new URL(page.url()).hash).toBe('#marca-lg')
+})
 test('Android: avisa da versão nova uma vez por dia, e só se a pessoa deixar', async ({ page }) => {
   const asked = () => page.evaluate(() => (window as any).calls.filter((c: any) => c[0] === 'http').length)
   await page.addInitScript(shell, { ir: true, latest: 'v99.0.0' }); await page.goto('/'); await expect(page.locator('.offer')).toContainText('Versão 99.0.0 disponível'); await expect(page.locator('.offer a')).toHaveAttribute('href', /releases\/latest\/download\/smart-ac-universal\.apk$/)
