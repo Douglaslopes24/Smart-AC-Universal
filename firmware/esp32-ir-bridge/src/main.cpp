@@ -18,9 +18,9 @@
 
 static const char *VERSION = "1.0.0";
 static const size_t MAX_PULSES = 1024;
-static const char *SERVICE = "7a1c0001-5a2e-4c0b-9b7e-5341c0a1b2c3";
-static const char *WRITE = "7a1c0002-5a2e-4c0b-9b7e-5341c0a1b2c3";
-static const char *NOTIFY = "7a1c0003-5a2e-4c0b-9b7e-5341c0a1b2c3";
+static const char *SERVICE_ID = "7a1c0001-5a2e-4c0b-9b7e-5341c0a1b2c3";
+static const char *WRITE_ID = "7a1c0002-5a2e-4c0b-9b7e-5341c0a1b2c3";
+static const char *NOTIFY_ID = "7a1c0003-5a2e-4c0b-9b7e-5341c0a1b2c3";
 
 static Preferences prefs;
 static WebServer server(80);
@@ -213,12 +213,12 @@ static void startBle() {
   NimBLEDevice::setMTU(247);
   NimBLEServer *s = NimBLEDevice::createServer();
   s->setCallbacks(new Links());
-  NimBLEService *svc = s->createService(SERVICE);
-  svc->createCharacteristic(WRITE, NIMBLE_PROPERTY::WRITE)->setCallbacks(new Writes());
-  notify = svc->createCharacteristic(NOTIFY, NIMBLE_PROPERTY::NOTIFY);
+  NimBLEService *svc = s->createService(SERVICE_ID);
+  svc->createCharacteristic(WRITE_ID, NIMBLE_PROPERTY::WRITE)->setCallbacks(new Writes());
+  notify = svc->createCharacteristic(NOTIFY_ID, NIMBLE_PROPERTY::NOTIFY);
   svc->start();
   NimBLEAdvertising *a = NimBLEDevice::getAdvertising();
-  a->addServiceUUID(SERVICE);
+  a->addServiceUUID(SERVICE_ID);
   a->setScanResponse(true);
   a->start();
 }
