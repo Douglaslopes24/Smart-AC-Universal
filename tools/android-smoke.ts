@@ -45,8 +45,11 @@ try {
     await p.run(`location.hash = '${page}'`); await until(`barras na cor da página ${page}`, () => near(pixel(3, 3), '#1c4f43') && near(pixel(3, -3), foot)).catch((e) => { throw new Error(`${e.message}: ${pixel(3, 3)} e ${pixel(3, -3)}`) })
   }
   ok('barras do sistema seguem a cor da página', true)
-  for (const night of ['no', 'yes']) { sh('cmd', 'uimode', 'night', night); await until(`tema do sistema ${night}`, () => p.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${night === 'yes'}`)) }
-  ok('tema automático acompanha o claro e o escuro do sistema', true)
+  const theme = async (name: string) => { await p.run(`location.hash = 'ajustes'`); await until('ajustes', () => p.run(`!!document.querySelector('[role=radio]')`)); await p.run(`[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent.includes('${name}')).click()`) }
+  await theme('Automático')
+  for (const [night, foot] of [['no', '#eef3f1'], ['yes', '#06080b'], ['no', '#eef3f1']]) { sh('cmd', 'uimode', 'night', night); await until(`tema do sistema com escuro ${night}`, async () => (await p.run(`document.documentElement.classList.contains('t-light')`)) === (night === 'no') && near(pixel(3, -3), foot)) }
+  ok('tema automático acompanha o claro e o escuro do sistema', true); shot('0-claro')
+  await theme('Escuro'); await p.run(`location.hash = 'inicio'`); await until('tema escuro', () => near(pixel(3, -3), '#121518'))
   shot('1-inicio')
   const info = await p.call('info'); ok('informa o aparelho', info.ok && info.v.label.includes('Android'), info); console.log(`    ${info.v.label}. ${info.v.vault}`)
   const ir = await p.call('ir.info'); ok('emulador sem infravermelho é informado como sem', ir.ok && ir.v.available === false, ir)

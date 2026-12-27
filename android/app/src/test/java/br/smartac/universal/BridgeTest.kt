@@ -30,6 +30,10 @@ class BridgeTest {
         assertEquals("refused", Net.explain(ConnectException("Failed to connect").apply { initCause(Exception("connect failed: ECONNREFUSED")) }, "x").code)
         assertEquals("offline", Net.explain(ConnectException("Failed to connect to /10.0.0.2:80"), "x").code)
     }
+    @Test fun nightIsReadFromTheSystem() {
+        // UI_MODE_TYPE_NORMAL com claro, escuro e sem informação.
+        assertFalse(Bridge.isNight(0x11)); assertTrue(Bridge.isNight(0x21)); assertFalse(Bridge.isNight(0x01))
+    }
     @Test fun frames() {
         val f = Frames()
         assertFalse(f.add(byteArrayOf(0, 9))) // meio de outra mensagem

@@ -113,7 +113,7 @@ jobs:
           F=apk/smart-ac-universal.apk; RASCUNHO=--draft
           if [ ! -f $F ]; then F=apk/smart-ac-universal-sem-assinatura.apk; elif [ "$GITHUB_REF" = refs/heads/main ]; then RASCUNHO=; fi
           # O rascunho leva também as telas do emulador, para quem for conferir antes de publicar.
-          if [ -n "$RASCUNHO" ]; then for T in telas/*/[1-9]-*.png; do N="android-$(basename "$(dirname "$T")" | tr -dc 0-9)-$(basename "$T")"; cp "$T" "$N"; F="$F $N"; done; fi
+          if [ -n "$RASCUNHO" ]; then for T in telas/*/[0-9]-*.png; do N="android-$(basename "$(dirname "$T")" | tr -dc 0-9)-$(basename "$T")"; cp "$T" "$N"; F="$F $N"; done; fi
           gh release create "$V" $F $RASCUNHO --target "$GITHUB_SHA" --title "Smart AC Universal ${V#v}" --notes-file docs/NOVIDADES.md
   firmware:
     runs-on: ubuntu-24.04

@@ -50,6 +50,9 @@ class Page(private val context: Context, activity: MainActivity? = null) {
     /** Entrega o alarme à página aberta; ela responde se está no modo que cuida de automações. */
     fun alarm(id: String, handled: (Boolean) -> Unit) = view.evaluateJavascript(script("window.__smartacEvent", "alarm", JSONObject().put("id", id))) { handled(it == "true") }
 
+    /** O sistema trocou entre claro e escuro. O navegador interno antigo não conta isso à página. */
+    fun night(on: Boolean) = emit("night", JSONObject().put("on", on))
+
     @JavascriptInterface
     fun call(id: Int, method: String, args: String) {
         if (!alive) return

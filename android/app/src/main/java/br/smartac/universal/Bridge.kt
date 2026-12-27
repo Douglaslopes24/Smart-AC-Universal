@@ -1,6 +1,7 @@
 package br.smartac.universal
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.ConsumerIrManager
 import org.json.JSONArray
@@ -33,6 +34,7 @@ class Bridge(private val context: Context, private val activity: MainActivity?, 
         "alarm.done" -> { done(); null }
         "permission.discovery" -> JSONObject().put("granted", !ble.available || activity?.ask(ble.permissions()) ?: false)
         "ui.bars" -> { activity?.bars(Color.parseColor(a.getString("top")), Color.parseColor(a.getString("bottom")), a.getBoolean("light")); null }
+        "ui.night" -> JSONObject().put("on", isNight((activity ?: context).resources.configuration.uiMode))
         "file.save" -> { (activity ?: throw BridgeError("unsupported", "Abra o aplicativo para salvar")).save(a.getString("name"), a.getString("type"), a.getString("text")); null }
         else -> throw BridgeError("unsupported", "Método desconhecido: $method")
     }
@@ -51,4 +53,9 @@ class Bridge(private val context: Context, private val activity: MainActivity?, 
     }
 
     fun close() = net.closeAll()
+
+    companion object {
+        /** O sistema está no tema escuro? */
+        fun isNight(uiMode: Int) = (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
 }

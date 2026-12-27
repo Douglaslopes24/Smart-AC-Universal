@@ -13,6 +13,7 @@ const shell = (opt: { ir: boolean; latest?: string }) => {
       else if (method === 'secret.get') reply({ value: secrets[a.name] ?? null })
       else if (method === 'secret.set') { secrets[a.name] = a.value; reply(null) }
       else if (method === 'alarm.sync') reply({ exact: true })
+      else if (method === 'ui.night') reply({ on: true })
       else if (method === 'http' && a.url.startsWith('https://api.github.com/')) reply({ status: 200, body: JSON.stringify({ tag_name: opt.latest ?? 'v0.0.1' }) })
       else if (['ui.bars', 'ir.transmit', 'secret.remove', 'alarm.done', 'net.info', 'udp.close'].includes(method)) reply(null)
       else reply({ code: 'unsupported', message: `Método desconhecido: ${method}` }, false)
@@ -51,6 +52,12 @@ test('Android: primeira abertura vai da marca ao controle em poucos toques, com 
   const go = (to: string) => page.evaluate((h) => { location.hash = h }, to); await go('ajustes'); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#06080b', light: false })
   await page.setViewportSize({ width: 390, height: 230 }); await go('inicio'); await expect(page.locator('.strip')).toBeVisible(); await page.waitForTimeout(200); expect((await bars()).bottom).toBe('#06080b')
   await page.evaluate(() => scrollTo(0, 400)); await expect.poll(async () => (await bars()).bottom).toBe('#121518'); await page.evaluate(() => scrollTo(0, 0)); await expect.poll(async () => (await bars()).bottom).toBe('#06080b')
+})
+test('Android: tema automático segue o claro e o escuro do sistema, avisado pela ponte', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' }); await page.addInitScript(shell, { ir: true }); await page.goto('/#ajustes'); const html = page.locator('html'), bars = async () => (await calls(page, 'ui.bars')).at(-1)
+  await page.getByRole('radio', { name: 'Automático' }).click(); await expect(page.getByRole('radio', { name: 'Automático' })).toHaveAttribute('aria-checked', 'true'); await expect(html).not.toHaveClass(/t-light/)
+  const night = (on: boolean) => page.evaluate((v) => (window as any).__smartacEvent('night', JSON.stringify({ on: v })), on)
+  await night(false); await expect(html).toHaveClass(/t-light/); await expect.poll(async () => (await bars()).light).toBe(true); await night(true); await expect(html).not.toHaveClass(/t-light/); await expect.poll(async () => (await bars()).light).toBe(false)
 })
 test('Android: avisa da versão nova uma vez por dia, e só se a pessoa deixar', async ({ page }) => {
   const asked = () => page.evaluate(() => (window as any).calls.filter((c: any) => c[0] === 'http').length)

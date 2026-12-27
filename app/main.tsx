@@ -2,7 +2,7 @@ import './styles.css'
 import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect, useLayoutEffect } from 'preact/hooks'
-import { hasAndroid, native } from '../core/platform/android.ts'
+import { hasAndroid, native, on } from '../core/platform/android.ts'
 import { app, boot, booting, dailyUpdateCheck, rev, settings } from './app.ts'
 import { AddMenu, BrandFlow, DiscoverScreen, HomeAssistantScreen, LearnFlow, ModelFlow } from './screens/add.tsx'
 import { Control } from './screens/control.tsx'
@@ -34,6 +34,12 @@ function screen(r: string) {
 const docked = (r: string) => r.startsWith('ar-') || r.startsWith('marca-')
 const daylight = matchMedia('(prefers-color-scheme: light)'), outside = signal(0)
 daylight.addEventListener('change', () => outside.value++)
+/** Quem abriga a página pode dizer o tema do sistema em data-theme: o visualizador do Claude marca sozinho; no Android, a ponte avisa. */
+new MutationObserver(() => outside.value++).observe(document.documentElement, { attributeFilter: ['data-theme'] })
+function followNight() {
+  const night = (v: { on: boolean }) => { document.documentElement.dataset.theme = v.on ? 'dark' : 'light' }
+  on('night', night); void native('ui.night').then(night).catch(() => {})
+}
 /** No Android, as barras do sistema continuam as cores da página: o brilho em cima e, embaixo, o que estiver encostado no rodapé. */
 let painted = ''
 function paintBars(r: string, light: boolean) {
@@ -67,6 +73,7 @@ if (headless) {
   void boot('real').then((a) => (headless[1] === 'reagendar' ? null : a.automations.fire(headless[1]))).catch(() => {}).finally(() => { if (hasAndroid()) void native('alarm.done') })
 } else {
   root.textContent = ''
+  if (hasAndroid()) followNight()
   render(<Shell />, root)
   const start = (s: any) => { if (s?.route && !location.hash) location.hash = s.route; void boot().then(dailyUpdateCheck).catch(() => {}) }
   window.claude?.hot?.snapshot?.(() => ({ route: route.value }))

@@ -3,6 +3,7 @@ package br.smartac.universal
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
         @Deprecated("Exigido por versões antigas") override fun getOpacity() = PixelFormat.OPAQUE
     }
 
+    override fun onConfigurationChanged(now: Configuration) { super.onConfigurationChanged(now); own.night(Bridge.isNight(now.uiMode)) }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); own.view.saveState(out) }
     override fun onDestroy() { if (page === own) page = null; own.destroy(); super.onDestroy() }
 

@@ -2,6 +2,8 @@
 
 Controle universal de ar-condicionado para Android e navegador: infravermelho, Wi-Fi local, Bluetooth e Home Assistant, com os controles desenhados na disposição dos originais e o estado do aparelho sempre visível.
 
+![Escolha da marca, controle resfriando, controle aquecendo e lista de aparelhos no tema claro](docs/telas.webp)
+
 ## Baixar para Android
 
 **[smart-ac-universal.apk](https://github.com/Douglaslopes24/Smart-AC-Universal/releases/latest/download/smart-ac-universal.apk)**, sempre na versão mais nova. Toque no arquivo baixado, permita a instalação e escolha a marca do ar. [Passo a passo](docs/INSTALACAO.md).
@@ -10,7 +12,7 @@ Controle universal de ar-condicionado para Android e navegador: infravermelho, W
 
 - **1001 modelos de 171 marcas**, em 65 protocolos e 232 conjuntos de sinais gravados.
 - **Diz o que sabe e o que não sabe.** Todo estado aparece como *Confirmado* (o aparelho respondeu), *Estimado* (o sinal saiu, sem resposta) ou *Desconhecido*.
-- **Sem conta, sem servidor, sem coleta de dados.** Tudo roda no celular. A única consulta à internet é a de versão nova, no GitHub, e dá para desligar.
+- **Sem conta, sem servidor, sem coleta de dados.** Tudo roda no celular. Por conta própria, ele só consulta a internet para saber se há versão nova, no GitHub, e dá para desligar.
 - **Casa virtual** para experimentar e testar sem equipamento.
 
 | | Android | Navegador |
