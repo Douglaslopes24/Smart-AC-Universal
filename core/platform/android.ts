@@ -3,7 +3,7 @@ import { CommError, type Platform } from './types.ts'
 
 /** Conversa com a casca Android (android/…/Bridge.kt). Cada chamada tem um número; a resposta chega por window.__smartac. */
 interface Native { call(id: number, method: string, args: string): void }
-declare global { interface Window { SmartACNative?: Native; __smartac?: (id: number, ok: boolean, json: string) => void; __smartacEvent?: (name: string, json: string) => void } }
+declare global { interface Window { SmartACNative?: Native; __smartac?: (id: number, ok: boolean, json: string) => void; __smartacEvent?: (name: string, json: string) => boolean } }
 
 export const hasAndroid = () => typeof window !== 'undefined' && !!window.SmartACNative
 let seq = 1
@@ -17,7 +17,7 @@ function install() {
     const v = JSON.parse(json)
     if (ok) w.ok(v); else w.fail(new CommError(v.code ?? 'protocol', v.message ?? 'Falha no sistema'))
   }
-  window.__smartacEvent = (name, json) => { const v = JSON.parse(json); for (const l of listeners.get(name) ?? []) l(v) }
+  window.__smartacEvent = (name, json) => { const v = JSON.parse(json), l = listeners.get(name); for (const f of l ?? []) f(v); return !!l?.size }
 }
 export function native<T = any>(method: string, args: object = {}): Promise<T> {
   install()
@@ -29,6 +29,10 @@ export function on(name: string, cb: (v: any) => void): () => void {
   s.add(cb)
   return () => void s!.delete(cb)
 }
+
+let alarmOff: (() => void) | null = null
+/** Só uma instância do núcleo atende os alarmes; na casa virtual, nenhuma. */
+export function dropAlarms() { alarmOff?.(); alarmOff = null }
 
 export async function androidPlatform(): Promise<Platform> {
   const i = await native<{ label: string; ble: boolean; vault: string }>('info')
@@ -60,7 +64,7 @@ export async function androidPlatform(): Promise<Platform> {
       get: async (name) => (await native<{ value: string | null }>('secret.get', { name })).value,
       set: (name, value) => native('secret.set', { name, value }), remove: (name) => native('secret.remove', { name }),
     },
-    alarms: { sync: (alarms) => native('alarm.sync', { alarms }), onAlarm: (cb) => { on('alarm', (v) => cb(v.id)) } },
+    alarms: { sync: (alarms) => native('alarm.sync', { alarms }), onAlarm: (cb) => { dropAlarms(); alarmOff = on('alarm', async (v) => { try { await cb(v.id) } finally { void native('alarm.done') } }) } },
     requestDiscoveryPermission: async () => (await native<{ granted: boolean }>('permission.discovery')).granted,
   }
 }

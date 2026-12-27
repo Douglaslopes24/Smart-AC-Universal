@@ -49,7 +49,7 @@ export function CatalogScreen() {
     <Page title="Base de modelos" back="ajustes">
       <p class="lead">{app.catalog.models.length} modelos de {app.catalog.brands().length} marcas. Versão {app.catalog.version}.</p>
       <dl class="facts">{Object.entries(ev).map(([k, t]) => { const n = app.catalog.models.filter((m) => m.evidence === k).length; return n ? <><dt>{n}</dt><dd>{t}</dd></> : null })}</dl>
-      <h2>Atualizar</h2><Field label="Endereço da atualização" note="Só por https. O arquivo é recusado se a assinatura não conferir."><input id="base-url" type="url" value={url} onInput={(e) => setUrl(e.currentTarget.value)} /></Field>
+      <h2>Atualizar</h2><Field label="Endereço da atualização" note="Só por https. O arquivo é recusado se a soma SHA-256 não conferir."><input id="base-url" type="url" value={url} onInput={(e) => setUrl(e.currentTarget.value)} /></Field>
       <div class="acts"><button type="button" class="btn" disabled={busy} onClick={check}>{busy ? 'Verificando' : 'Verificar atualização'}</button><label class="btn quiet">Instalar de um arquivo<input class="hide" type="file" accept=".json,application/json" onChange={file} /></label></div>
     </Page>
   )

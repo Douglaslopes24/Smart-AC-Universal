@@ -47,7 +47,7 @@ export class Automations {
 
   constructor(store: Store, run: Runner, alarms?: AlarmScheduler, clock: () => number = Date.now) {
     this.store = store; this.run = run; this.alarms = alarms; this.clock = clock
-    alarms?.onAlarm((id) => void this.fire(id))
+    alarms?.onAlarm((id) => this.fire(id))
   }
   onChange(cb: () => void) { this.subs.add(cb); return () => void this.subs.delete(cb) }
   private emit() { for (const s of this.subs) s() }
@@ -78,6 +78,15 @@ export class Automations {
     await this.store.put('automations', id, a)
     try { a.lastResult = await this.run(a.deviceId, a.action) } catch (e: any) { a.lastResult = `Falhou: ${e.message}` }
     if (a.temporary) await this.remove(id); else { await this.store.put('automations', id, a); await this.reschedule(); this.emit() }
+    return a.lastResult!
+  }
+
+  /** Executa agora, a pedido, sem mexer no agendamento. */
+  async test(id: string): Promise<string> {
+    const a = this.items.get(id)
+    if (!a) return 'não encontrada'
+    a.lastResult = await this.run(a.deviceId, a.action).catch((e) => `Falhou: ${e.message}`)
+    await this.store.put('automations', id, a); this.emit()
     return a.lastResult!
   }
 

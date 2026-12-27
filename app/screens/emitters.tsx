@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { helloPacket, parseHello } from '../../core/emitters/broadlink.ts'
 import type { EmitterConfig, EmitterType } from '../../core/emitters/types.ts'
 import { udpRequest } from '../../core/util/udp.ts'
@@ -12,6 +12,8 @@ const noLan = () => !app.platform.udp && !app.platform.http
 /** Cadastra um emissor digitando o endereço. */
 export function EmitterForm({ onDone, preset }: { onDone: (e: EmitterConfig) => void; preset?: Partial<EmitterConfig> }) {
   const [type, setType] = useState<EmitterType>(preset?.type ?? 'broadlink'), [host, setHost] = useState(preset?.host ?? ''), [name, setName] = useState(preset?.name ?? ''), [pass, setPass] = useState(''), [busy, set] = useState(false)
+  const [phone, setPhone] = useState(false)
+  useEffect(() => { void app.platform.ir?.info().then((i) => setPhone(i.available)) }, [])
   const save = async (e: Event) => {
     e.preventDefault(); set(true)
     await attempt(async () => {
@@ -33,7 +35,7 @@ export function EmitterForm({ onDone, preset }: { onDone: (e: EmitterConfig) => 
   const askPass = ['esp32', 'esp32-ble', 'tasmota'].includes(type)
   return (
     <form onSubmit={save} class="form">
-      {!preset?.type && <Field label="Tipo"><select id="em-tipo" value={type} onChange={(e) => setType(e.currentTarget.value as EmitterType)}>{(['broadlink', 'esp32', 'tasmota', 'phone'] as const).map((t) => <option value={t}>{TYPE_NAME[t]}</option>)}</select></Field>}
+      {!preset?.type && <Field label="Tipo"><select id="em-tipo" value={type} onChange={(e) => setType(e.currentTarget.value as EmitterType)}>{(['broadlink', 'esp32', 'tasmota', 'phone'] as const).map((t) => <option value={t} disabled={t === 'phone' && !phone}>{TYPE_NAME[t]}{t === 'phone' && !phone ? ' (este não tem)' : ''}</option>)}</select></Field>}
       {type !== 'phone' && type !== 'esp32-ble' && <Field label="Endereço IP" note={type === 'broadlink' ? 'O emissor precisa já estar na mesma rede Wi-Fi.' : undefined}><input id="em-ip" required inputMode="decimal" placeholder="192.168.0.50" value={host} onInput={(e) => setHost(e.currentTarget.value)} /></Field>}
       {askPass && <Field label={type === 'tasmota' ? 'Senha da Tasmota, se houver' : 'Senha da ponte'} note={app.mode === 'sim' && type !== 'tasmota' ? 'Na casa virtual, a senha é casa-virtual.' : 'Fica guardada no cofre do aplicativo.'}><input id="em-senha" type="password" autocomplete="off" required={type !== 'tasmota'} value={pass} onInput={(e) => setPass(e.currentTarget.value)} /></Field>}
       <Field label="Nome"><input id="em-nome" maxLength={40} placeholder="Emissor da sala" value={name} onInput={(e) => setName(e.currentTarget.value)} /></Field>

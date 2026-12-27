@@ -51,7 +51,7 @@ function Editor({ a, close }: { a: Partial<Automation>; close: () => void }) {
         {kind === 'weekly' ? <><Field label="Horário"><input id="au-hora" type="time" required value={time} onInput={(e) => setTime(e.currentTarget.value)} /></Field><div class="days" role="group" aria-label="Dias da semana">{DAYS.map((x, i) => <button type="button" aria-label={DAY_NAME[i]} aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((y) => y !== i) : [...days, i])}>{x}</button>)}</div></>
           : <Field label="Data e horário"><input id="au-data" type="datetime-local" required value={at} onInput={(e) => setAt(e.currentTarget.value)} /></Field>}
         <Field label="Nome, se quiser"><input id="au-nome" maxLength={50} placeholder={patchText(act)} value={name} onInput={(e) => setName(e.currentTarget.value)} /></Field>
-        <div class="acts">{a.id && <Sure ask="Apagar?" class="btn quiet" onYes={() => attempt(async () => { await app.automations.remove(a.id!); close() })}>Apagar</Sure>}{a.id && <button type="button" class="btn quiet" onClick={() => attempt(async () => { toast(`Teste: ${await app.automations.fire(a.id!)}`) })}>Executar agora</button>}<button class="btn">Salvar</button></div>
+        <div class="acts">{a.id && <Sure ask="Apagar?" class="btn quiet" onYes={() => attempt(async () => { await app.automations.remove(a.id!); close() })}>Apagar</Sure>}{a.id && <button type="button" class="btn quiet" onClick={() => attempt(async () => { toast(`Teste: ${await app.automations.test(a.id!)}`) })}>Executar agora</button>}<button class="btn">Salvar</button></div>
       </form>
     </Sheet>
   )

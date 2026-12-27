@@ -12,3 +12,11 @@ local.properties
 test-results
 test-results
 playwright-report
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets/www
+android/local.properties
+android/keystore.properties
+*.jks
+firmware/**/.pio

@@ -1,0 +1,49 @@
+name: Testes, APK e firmware
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:catalog
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: dist }
+  apk:
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: actions/download-artifact@v4
+        with: { name: web, path: dist }
+      - run: node tools/copy-android-assets.ts
+      - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with: { name: smart-ac-universal-apk, path: android/app/build/outputs/apk/debug/*.apk }
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install platformio==6.1.18
+      - run: pio run -e esp32 -e esp32c3
+        working-directory: firmware/esp32-ir-bridge
+      - uses: actions/upload-artifact@v4
+        with: { name: ponte-esp32, path: firmware/esp32-ir-bridge/.pio/build/*/firmware.bin }

@@ -140,7 +140,7 @@ export class Catalog {
     const url = new URL(m.url, manifestUrl).href
     secure(url)
     const text = await get(url), hash = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
-    if (hash !== m.sha256.toLowerCase()) throw new Error('A atualização foi recusada: o arquivo não confere com a assinatura')
+    if (hash !== m.sha256.toLowerCase()) throw new Error('A atualização foi recusada: a soma SHA-256 do arquivo não confere')
     return this.install(text)
   }
 }

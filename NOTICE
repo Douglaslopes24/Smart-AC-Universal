@@ -1,0 +1,30 @@
+Smart AC Universal
+Distribuído sob a GNU Lesser General Public License 2.1 ou posterior (arquivo LICENSE).
+
+IRremoteESP8266, de David Conran e colaboradores. LGPL-2.1.
+  https://github.com/crankyoldgit/IRremoteESP8266, revisão 1e2f0f3ef0a93cbf2a8ddb2e95130f8f4c584b3f
+  Compilado para WebAssembly em core/ir/wasm. A adaptação está em native/irengine/engine.cpp e
+  native/irengine/build.sh refaz o módulo a partir do código original ou de uma versão modificada.
+  data/capabilities.json e parte de data/catalog.json derivam da documentação e dos testes desse projeto.
+
+SmartIR, de Vassilis Panos e colaboradores. MIT.
+  https://github.com/smartHomeHub/SmartIR
+  Os arquivos em data/codes foram convertidos dos códigos de clima desse projeto.
+
+python-broadlink, de Mike Ryan, Matthew Garrett e colaboradores. MIT.
+  https://github.com/mjg59/python-broadlink
+  Referência do protocolo implementado em core/emitters/broadlink.ts.
+
+Preact e @preact/signals. MIT.
+Red Hat Display e Red Hat Text. SIL Open Font License 1.1.
+
+Texto da licença MIT aplicável aos componentes acima:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright
+notice and this permission notice shall be included in all copies or substantial portions of the Software. THE
+SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

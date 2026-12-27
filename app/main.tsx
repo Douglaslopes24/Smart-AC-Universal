@@ -4,7 +4,7 @@ import './styles.css'
 import { signal } from '@preact/signals'
 import { render } from 'preact'
 import { useEffect } from 'preact/hooks'
-import { on } from '../core/platform/android.ts'
+import { hasAndroid, native } from '../core/platform/android.ts'
 import { app, boot, booting, settings } from './app.ts'
 import { AddMenu, DiscoverScreen, HomeAssistantScreen, LearnFlow, ModelFlow, TryFlow } from './screens/add.tsx'
 import { Control } from './screens/control.tsx'
@@ -43,7 +43,8 @@ const root = document.getElementById('app')!
 /** O Android abre esta mesma página, sem tela, para executar uma automação no horário. */
 const headless = location.hash.match(/^#executar-(\w+)$/)
 if (headless) {
-  void boot('real').then(async (a) => { try { await a.automations.fire(headless[1]) } finally { on('noop', () => {}); (window as any).SmartACNative?.call(0, 'headless.done', '{}') } })
+  // "reagendar" não é uma automação: abrir o núcleo já recalcula e reagenda todos os alarmes.
+  void boot('real').then((a) => (headless[1] === 'reagendar' ? null : a.automations.fire(headless[1]))).catch(() => {}).finally(() => { if (hasAndroid()) void native('alarm.done') })
 } else {
   root.textContent = ''
   render(<Shell />, root)

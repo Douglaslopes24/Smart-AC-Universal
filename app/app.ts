@@ -7,7 +7,7 @@ import type { Device } from '../core/devices/types.ts'
 import type { HaStatus } from '../core/homeassistant/client.ts'
 import { haCaps } from '../core/homeassistant/climate.ts'
 import { IrEngine } from '../core/ir/engine.ts'
-import { androidPlatform, hasAndroid, native } from '../core/platform/android.ts'
+import { dropAlarms, androidPlatform, hasAndroid, native } from '../core/platform/android.ts'
 import type { Platform } from '../core/platform/types.ts'
 import { webPlatform } from '../core/platform/web.ts'
 import { WebVault } from '../core/security/vault.ts'
@@ -59,6 +59,7 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
     const catalog = new Catalog(base.default as any, store, async (id) => { const f = codes[`../data/codes/${id}.json`]; if (!f) throw new Error(`Códigos ${id} não encontrados`); return (await f()) as any })
     await catalog.load()
     let house: VirtualHouse | null = null, platform: Platform
+    dropAlarms()
     if (mode === 'sim') { house = await VirtualHouse.create(ir, catalog, new WebVault(store)); platform = house.platform } else platform = hasAndroid() ? await androidPlatform() : webPlatform(store)
     const devices = new DeviceManager({ store, platform, catalog, ir })
     const automations = new Automations(store, async (id, action) => {

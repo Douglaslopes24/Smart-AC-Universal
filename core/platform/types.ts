@@ -44,7 +44,7 @@ export interface SecretStore {
 export interface AlarmScheduler {
   /** Substitui todos os alarmes. Devolve se o sistema garante horário exato. */
   sync(alarms: { id: string; at: number }[]): Promise<{ exact: boolean }>
-  onAlarm(cb: (id: string) => void): void
+  onAlarm(cb: (id: string) => unknown): void
 }
 export interface Platform {
   kind: 'android' | 'web' | 'simulation'

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aparelhos de ar, emissores e a maioria dos Home Assistant só falam http dentro da rede da casa.
+     O Android não permite liberar faixas de IP aqui; quem barra http para a internet é Net.requireSafe. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system" /><certificates src="user" /></trust-anchors>
+    </base-config>
+</network-security-config>
