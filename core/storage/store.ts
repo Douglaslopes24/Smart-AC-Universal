@@ -30,6 +30,8 @@ class IdbStore implements Store {
   private run<T>(t: Table, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
     return new Promise((ok, fail) => {
       const tx = this.db.transaction(t, mode), r = f(tx.objectStore(t))
+      // Fecha a gravação já, sem esperar o próximo ciclo: quem mexe e sai logo em seguida não perde a mudança.
+      if (mode === 'readwrite') tx.commit?.()
       tx.oncomplete = () => ok(r.result); tx.onerror = tx.onabort = () => fail(tx.error ?? new Error('Falha ao gravar no banco local'))
     })
   }

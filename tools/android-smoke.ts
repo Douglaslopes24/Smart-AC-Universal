@@ -1,6 +1,8 @@
 /**
  * Instala o APK num emulador ou celular ligado por adb, abre e exercita a casca nativa de verdade.
- * node tools/android-smoke.ts caminho/app-debug.apk
+ * node tools/android-smoke.ts caminho/app-debug.apk [caminho/lancamento.apk]
+ * O segundo é o APK que as pessoas baixam: não aceita depuração, então o teste olha a tela e toca nela.
+ * Os dois têm assinaturas diferentes; o teste desinstala o aplicativo (e apaga os dados dele) para trocar um pelo outro.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -26,12 +28,21 @@ async function attach() {
   await run(`window.t_call = (m, a = {}) => new Promise((ok) => { const id = 900000 + Math.floor(Math.random() * 1e5), old = window.__smartac; window.__smartac = (i, good, j) => { if (i === id) { window.__smartac = old; ok({ ok: good, v: JSON.parse(j) }) } else old(i, good, j) }; SmartACNative.call(id, m, JSON.stringify(a)) }); 1`)
   return { run, call: (m: string, a: object = {}) => run(`t_call(${JSON.stringify(m)}, ${JSON.stringify(a)})`), close: () => ws.close() }
 }
+/** Cor de um ponto da tela, em #rrggbb. Coordenadas negativas contam a partir do fim. */
+const pixel = (x: number, y: number) => {
+  const b = adb('exec-out', 'screencap'), w = b.readUInt32LE(0), h = b.readUInt32LE(4), o = b.length - w * h * 4 + (((y + h) % h) * w + ((x + w) % w)) * 4
+  return `#${b.subarray(o, o + 3).toString('hex')}`
+}
+const near = (a: string, b: string) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 6)
 const shot = (name: string) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
 
 try {
   adb('install', '-r', process.argv[2]); adb('logcat', '-c'); sh('am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
   let p = await attach()
-  ok('abre no modo real, sem faixa de casa virtual', await p.run(`!document.querySelector('.simbar') && !!document.querySelector('.add-strip, .empty')`))
+  ok('abre no modo real, sem faixa de casa virtual', await p.run(`!document.querySelector('.simbar') && document.querySelectorAll('.tiles .tile').length === 12`))
+  await until('barras na cor da página', () => near(pixel(3, 3), '#1c4f43') && near(pixel(3, -3), '#06080b')).catch((e) => { throw new Error(`${e.message}: ${pixel(3, 3)} e ${pixel(3, -3)}`) }); ok('barras do sistema seguem a cor da página', true)
+  for (const night of ['no', 'yes']) { sh('cmd', 'uimode', 'night', night); await until(`tema do sistema ${night}`, () => p.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${night === 'yes'}`)) }
+  ok('tema automático acompanha o claro e o escuro do sistema', true)
   shot('1-inicio')
   const info = await p.call('info'); ok('informa o aparelho', info.ok && info.v.label.includes('Android'), info); console.log(`    ${info.v.label}. ${info.v.vault}`)
   const ir = await p.call('ir.info'); ok('emulador sem infravermelho é informado como sem', ir.ok && ir.v.available === false, ir)
@@ -42,6 +53,8 @@ try {
   const bad = await p.call('http', { url: 'http://example.com/' }); ok('recusa http fora da rede da casa', !bad.ok, bad)
   // O emulador enxerga este computador em 10.0.2.2.
   const { createServer } = await import('node:http'); const web = createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => { r.statusCode = q.headers['x-bridge-token'] === 'abc' ? 200 : 401; r.end(`${q.method} ${b}`) }) }); await new Promise<void>((r) => web.listen(8099, r))
+  // A rede do emulador pode demorar a ter caminho depois de ligar.
+  await until('rede', () => /1 (packets )?received/.test(sh('ping', '-c', '1', '-W', '2', '10.0.2.2')), 60000).catch(() => console.log(`Sem ping para 10.0.2.2:\n${sh('ip', 'route', 'show', 'table', 'all')}`))
   const h = await p.call('http', { method: 'POST', url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' }, body: '{"é":1}' }); ok('http local com cabeçalho e corpo', h.ok && h.v.status === 200 && h.v.body === 'POST {"é":1}', h)
   const no = await p.call('http', { url: 'http://10.0.2.2:8099/x' }); ok('http devolve o 401', no.ok && no.v.status === 401, no); web.close()
   const udp = createSocket('udp4'); udp.on('message', (d, r) => udp.send(Buffer.concat([Buffer.from('eco:'), d]), r.port, r.address)); await new Promise<void>((r) => udp.bind(8098, r))
@@ -52,12 +65,20 @@ try {
   await until('alarme com a tela aberta', () => log().includes('Automação encerrada: aberta, na tela aberta')); ok('alarme chega à tela aberta', true)
   await p.run(`location.hash = 'simulador'`); await p.run(`localStorage.setItem('smartac:mode', 'sim'); location.hash = 'inicio'; location.reload()`); p.close(); await sleep(1500)
   p = await attach(); await until('casa virtual', () => p.run(`document.querySelectorAll('.strip').length === 4`)); await sleep(1500); ok('casa virtual roda no Android', true); shot('2-casa-virtual')
-  await p.run(`document.querySelector('.strip a').click()`); await sleep(1500); shot('3-controle')
+  await p.run(`document.querySelector('.strip h3 a').click()`); await sleep(1500); shot('3-controle')
   await p.run(`localStorage.setItem('smartac:mode', 'real')`)
   await p.call('alarm.sync', { alarms: [{ id: 'fechada', at: Date.now() + 50000 }] }); p.close()
   sh('input', 'keyevent', 'HOME'); await sleep(1000); await until('sistema encerrar o aplicativo', () => { sh('am', 'kill', PKG); try { return !sh('pidof', PKG) } catch { return true } }, 40000); ok('aplicativo encerrado pelo sistema', true)
   await until('alarme com o aplicativo fechado', () => log().includes('Automação encerrada: fechada, sem tela'), 110000); ok('alarme roda com o aplicativo fechado', true)
   const text = log(); ok('sem falhas nem erros de script', !/FATAL EXCEPTION|Uncaught|Tempo esgotado/.test(text), text.match(/.*(FATAL EXCEPTION|Uncaught|Tempo esgotado).*/)?.[0])
+  if (process.argv[3]) {
+    const screen = () => { sh('uiautomator', 'dump', '/sdcard/tela.xml'); return sh('cat', '/sdcard/tela.xml') }
+    adb('uninstall', PKG); adb('install', process.argv[3]); adb('logcat', '-c')
+    const pack = sh('dumpsys', 'package', PKG); ok('APK de lançamento não aceita depuração', !/DEBUGGABLE/.test(pack)); console.log(`    ${pack.match(/versionCode=\d+/)?.[0]} ${pack.match(/versionName=\S+/)?.[0]}`)
+    sh('am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await until('tela inicial do lançamento', () => screen().includes('Qual é a marca do seu ar?'), 90000); shot('4-lancamento'); ok('APK de lançamento abre na escolha da marca', true)
+    const [, l, t, r, b] = screen().match(/"LG"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)!.map(Number); sh('input', 'tap', String((l + r) >> 1), String((t + b) >> 1))
+    await until('teste da marca', () => screen().includes('Falta quem emita o sinal')); shot('5-marca'); ok('tocar na marca abre o teste e diz que falta emissor', true); ok('lançamento sem falhas', !/FATAL EXCEPTION/.test(log()))
+  }
   console.log(`\n${checks} verificações passaram`)
   process.exit(0)
 } catch (e: any) { console.error(e.message); console.log(log().split('\n').slice(-60).join('\n')); try { shot('falha') } catch { /* sem tela */ } process.exitCode = 1 } finally { writeFileSync(`${out}logcat.txt`, adb('logcat', '-d')) }

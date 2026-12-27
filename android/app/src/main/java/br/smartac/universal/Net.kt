@@ -91,7 +91,7 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
         val c = try { connect(wifi, url, a) } catch (e: Exception) {
             Log.w("SmartAC", "Conexão falhou${if (wifi != null) " pelo Wi-Fi" else ""}: ${e.javaClass.simpleName} ${e.message}")
             if (wifi == null) throw explain(e, url.host)
-            try { connect(null, url, a) } catch (e2: Exception) { throw explain(e2, url.host) }
+            try { connect(null, url, a) } catch (e2: Exception) { Log.w("SmartAC", "Conexão falhou pela rota padrão: ${e2.javaClass.simpleName} ${e2.message}"); throw explain(e2, url.host) }
         }
         try {
             if (a.has("body")) c.outputStream.use { it.write(a.getString("body").toByteArray()) }
@@ -117,6 +117,7 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
 
     companion object {
         private const val LIMIT = 24 * 1024 * 1024
+        private val REFUSED = Regex("ECONNREFUSED|refused", RegexOption.IGNORE_CASE)
         fun readLimited(s: java.io.InputStream): String {
             val out = java.io.ByteArrayOutputStream(); val b = ByteArray(16384)
             while (true) { val n = s.read(b); if (n < 0) break; out.write(b, 0, n); if (out.size() > LIMIT) throw BridgeError("protocol", "Resposta grande demais") }
@@ -139,7 +140,8 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
 
         fun explain(e: Exception, host: String) = when (e) {
             is SocketTimeoutException -> BridgeError("timeout", "$host não respondeu")
-            is ConnectException -> BridgeError("refused", "$host recusou a conexão")
+            // O Android usa ConnectException também para rede sem caminho; só fala em recusa quando houve recusa.
+            is ConnectException -> if (generateSequence<Throwable>(e) { it.cause }.any { REFUSED.containsMatchIn(it.message.orEmpty()) }) BridgeError("refused", "$host recusou a conexão") else BridgeError("offline", "Não foi possível conectar a $host")
             is NoRouteToHostException -> BridgeError("offline", "$host está fora de alcance")
             is UnknownHostException -> BridgeError("offline", "Endereço $host não encontrado")
             else -> BridgeError("offline", "Falha ao falar com $host")

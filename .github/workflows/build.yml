@@ -32,10 +32,34 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: web, path: dist }
       - run: node tools/copy-android-assets.ts
-      - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+      # O segredo CHAVE_ANDROID é uma linha: a senha, um espaço e o arquivo .p12 em base64 (docs/INSTALACAO.md).
+      - name: Chave de assinatura
+        env: { CHAVE: '${{ secrets.CHAVE_ANDROID }}' }
+        run: |
+          if [ -z "$CHAVE" ]; then echo "Sem CHAVE_ANDROID: o APK de lançamento sai sem assinatura"; exit 0; fi
+          read -r SENHA P12 <<< "$CHAVE"
+          base64 -d <<< "$P12" > android/smartac.p12
+          printf 'storeFile=smartac.p12\nstorePassword=%s\nkeyAlias=smartac\nkeyPassword=%s\n' "$SENHA" "$SENHA" > android/keystore.properties
+      - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
         working-directory: android
+      - name: Separar os arquivos
+        run: |
+          mkdir apk; cp android/app/build/outputs/apk/debug/app-debug.apk apk/
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk apk/smart-ac-universal.apk
+            # Um APK com outra chave não atualizaria os que já estão instalados.
+            "$SIGNER" verify --print-certs apk/smart-ac-universal.apk | grep -qi "$(cat android/certificado.sha256)" || { echo "A chave não é a mesma das versões publicadas"; exit 1; }
+            cp apk/smart-ac-universal.apk apk/teste.apk
+          else
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk apk/smart-ac-universal-sem-assinatura.apk
+            # Chave descartável, só para o emulador aceitar o arquivo.
+            keytool -genkeypair -keystore teste.p12 -storetype PKCS12 -storepass descartavel -alias teste -dname CN=teste -keyalg RSA -keysize 2048 -validity 2
+            "$SIGNER" sign --ks teste.p12 --ks-pass pass:descartavel --out apk/teste.apk apk/smart-ac-universal-sem-assinatura.apk
+          fi
+          rm -f android/smartac.p12 android/keystore.properties; ls -l apk
       - uses: actions/upload-artifact@v4
-        with: { name: smart-ac-universal-apk, path: android/app/build/outputs/apk/debug/*.apk }
+        with: { name: smart-ac-universal-apk, path: apk/*.apk }
   emulador:
     needs: apk
     runs-on: ubuntu-24.04
@@ -48,6 +72,14 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { name: smart-ac-universal-apk, path: apk }
+      # Versão já publicada: testa o próprio arquivo que as pessoas baixam.
+      - name: APK publicado
+        run: |
+          V=$(node -p "require('./package.json').version"); U=https://github.com/$GITHUB_REPOSITORY/releases/latest/download/smart-ac-universal.apk
+          if curl -fsSL -o publicado.apk "$U" && $(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1) dump badging publicado.apk | grep -q "versionName='$V'"; then
+            $(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1) verify --print-certs publicado.apk | grep -i "$(cat android/certificado.sha256)"
+            mv publicado.apk apk/teste.apk; echo "Testando a $V publicada"
+          else echo "A $V ainda não foi publicada: testando a que acabou de ser montada"; fi
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -55,10 +87,30 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: node tools/android-smoke.ts apk/app-debug.apk
+          script: node tools/android-smoke.ts apk/app-debug.apk apk/teste.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'emulador-${{ matrix.api }}', path: smoke }
+  # Cria o lançamento da versão do package.json, uma vez. Em main, com a chave, já sai publicado; fora disso, fica um rascunho.
+  publicar:
+    needs: [apk, emulador, firmware]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: smart-ac-universal-apk, path: apk }
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=v$(node -p "require('./package.json').version")
+          case "$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$V\") | .isDraft")" in
+            *false*) echo "A $V já está publicada"; exit 0;;
+            *true*) gh release delete "$V" --yes;;
+          esac
+          F=apk/smart-ac-universal.apk; RASCUNHO=--draft
+          if [ ! -f $F ]; then F=apk/smart-ac-universal-sem-assinatura.apk; elif [ "$GITHUB_REF" = refs/heads/main ]; then RASCUNHO=; fi
+          gh release create "$V" "$F" $RASCUNHO --target "$GITHUB_SHA" --title "Smart AC Universal ${V#v}" --notes-file docs/NOVIDADES.md
   firmware:
     runs-on: ubuntu-24.04
     steps:

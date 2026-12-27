@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ground">#111615</color>
-    <bool name="light">false</bool>
+    <style name="Base" parent="android:Theme.Material.NoActionBar" />
 </resources>

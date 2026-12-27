@@ -39,7 +39,7 @@ export function Sure({ children, ask, onYes, class: c = 'btn danger' }: { childr
   return <button type="button" class={`${c} ${armed ? 'armed' : ''}`} onClick={() => { if (armed) { set(false); onYes() } else set(true) }}>{armed ? ask : children}</button>
 }
 export const Page = ({ title, back, action, children, class: c = '' }: { title: string; back?: string; action?: ComponentChildren; children: ComponentChildren; class?: string }) => (
-  <main class={`page ${c}`}><header class="top">{back && <a class="ic" href={`#${back}`} aria-label="Voltar"><Icon n="back" /></a>}<h1>{title}</h1>{action}</header>{children}</main>
+  <main class={`page ${c}`}><header class={`top ${back ? 'sub' : ''}`}>{back && <a class="ic" href={`#${back}`} aria-label="Voltar"><Icon n="back" /></a>}<h1>{title}</h1>{action ?? (back && <i />)}</header>{children}</main>
 )
 export const ago = (t: number | null) => { if (!t) return 'nunca'; const s = Math.round((Date.now() - t) / 1000); return s < 45 ? 'agora' : s < 3600 ? `há ${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d` }
 export const when = (t: number) => { const d = new Date(t), n = new Date(), day = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(), hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); const k = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - day) / 86400000 + 0.5); return k === 0 ? `hoje às ${hm}` : k === 1 ? `amanhã às ${hm}` : k === -1 ? `ontem às ${hm}` : `${d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} às ${hm}` }

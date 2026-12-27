@@ -3,13 +3,20 @@ package br.smartac.universal
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -21,6 +28,7 @@ import java.util.concurrent.TimeUnit
 /** Janela única: uma WebView com a interface. Toda a lógica está no núcleo em TypeScript. */
 class MainActivity : Activity() {
     private lateinit var own: Page
+    private val ground = Ground()
     private var chooser: ValueCallback<Array<Uri>>? = null
     private val permission = ArrayBlockingQueue<Boolean>(1)
     private val document = ArrayBlockingQueue<List<Uri>>(1)
@@ -36,13 +44,15 @@ class MainActivity : Activity() {
                 return runCatching { @Suppress("DEPRECATION") startActivityForResult(p.createIntent(), PICK) }.onFailure { chooser = null }.isSuccess
             }
         }
-        val frame = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.ground)); addView(own.view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+        val frame = FrameLayout(this).apply { background = ground; addView(own.view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         // Desde o Android 15 a janela vai de borda a borda: recua a página para fora das barras e do teclado.
         if (Build.VERSION.SDK_INT >= 35) frame.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED
+            v.setPadding(b.left, b.top, b.right, b.bottom); ground.inset = b.top; WindowInsets.CONSUMED
         }
         setContentView(frame)
+        // Abre já com as cores da última vez, para a tela não piscar.
+        getPreferences(MODE_PRIVATE).run { paintBars(getInt("top", getColor(R.color.ground)), getInt("bottom", getColor(R.color.ground)), getBoolean("light", false)) }
         if (Page.chrome() in 1..83) return oldBrowser(frame)
         if (state == null || own.view.restoreState(state) == null) own.load()
     }
@@ -54,6 +64,35 @@ class MainActivity : Activity() {
             text = getString(R.string.old_browser, Page.chrome())
             setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview"))) } }
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    }
+
+    /** Barras do sistema na cor da página. Chamado fora da linha principal. */
+    fun bars(top: Int, bottom: Int, light: Boolean) {
+        getPreferences(MODE_PRIVATE).edit().putInt("top", top).putInt("bottom", bottom).putBoolean("light", light).apply()
+        runOnUiThread { paintBars(top, bottom, light) }
+    }
+    @Suppress("DEPRECATION")
+    private fun paintBars(top: Int, bottom: Int, light: Boolean) {
+        ground.top = top; ground.bottom = bottom; ground.invalidateSelf()
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = top
+            // Antes do Android 8 os ícones de baixo são sempre brancos.
+            window.navigationBarColor = if (light && Build.VERSION.SDK_INT < 26) Color.BLACK else bottom
+        }
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 30) {
+            val dark = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) dark else 0, dark)
+        } else window.decorView.systemUiVisibility = if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0) else 0
+    }
+    /** Fundo atrás da página: uma cor sob a barra de cima e outra no resto. */
+    private class Ground : Drawable() {
+        var top = 0; var bottom = 0; var inset = 0
+        private val paint = Paint()
+        override fun draw(c: Canvas) { c.drawColor(bottom); paint.color = top; c.drawRect(0f, 0f, bounds.width().toFloat(), inset.toFloat(), paint) }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(filter: ColorFilter?) {}
+        @Deprecated("Exigido por versões antigas") override fun getOpacity() = PixelFormat.OPAQUE
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); own.view.saveState(out) }

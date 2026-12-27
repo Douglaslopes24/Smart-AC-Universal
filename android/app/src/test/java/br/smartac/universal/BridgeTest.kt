@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.URL
 
@@ -23,6 +24,11 @@ class BridgeTest {
         assertThrows(BridgeError::class.java) { Net.requireSafe(URL("http://example.com/x"), ip("93.184.216.34")) }
         assertThrows(BridgeError::class.java) { Net.requireSafe(URL("ftp://192.168.0.9/x"), ip("192.168.0.9")) }
         assertTrue(Net.isPrivate(ip("fd00::1"))); assertFalse(Net.isPrivate(ip("2001:4860:4860::8888")))
+    }
+    @Test fun onlyCallsItRefusedWhenItWas() {
+        assertEquals("refused", Net.explain(ConnectException("Connection refused"), "x").code)
+        assertEquals("refused", Net.explain(ConnectException("Failed to connect").apply { initCause(Exception("connect failed: ECONNREFUSED")) }, "x").code)
+        assertEquals("offline", Net.explain(ConnectException("Failed to connect to /10.0.0.2:80"), "x").code)
     }
     @Test fun frames() {
         val f = Frames()

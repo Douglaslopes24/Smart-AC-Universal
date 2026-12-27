@@ -5,7 +5,7 @@ const Digit = ({ c, x = 0, y = 0, k = 1 }: { c: string; x?: number; y?: number; 
 export function Seven({ value, unit = true, label }: { value: number | null; unit?: boolean; label?: string }) {
   const n = value === null ? '--' : String(Math.floor(value)).padStart(2, ' '), half = value !== null && value % 1 !== 0
   return (
-    <svg class="seven" viewBox={`-2 0 ${unit || half ? 56 : 40} 34`} role="img" aria-label={label ?? (value === null ? 'sem temperatura' : `${value} graus`)}>
+    <svg class="seven" viewBox={`-2 0 ${unit || half ? 56 : 40} 34`} {...(label === '' ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label ?? (value === null ? 'sem temperatura' : `${value} graus`) })}>
       <g transform="skewX(-4) translate(2 0)"><Digit c={n[0]} /><Digit c={n[1]} x={20} />{half && <><circle cx="40.5" cy="31.5" r="1.6" class="on" /><Digit c="5" x={43} y={17.5} k={0.48} /></>}</g>
       {unit && <g class="deg"><circle cx="43" cy="4" r="2" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M53 4.5a3.6 3.6 0 1 0 0 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></g>}
     </svg>

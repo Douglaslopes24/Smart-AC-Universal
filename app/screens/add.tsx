@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { AcModel, IrControl } from '../../core/catalog/types.ts'
 import { buildSignals } from '../../core/devices/drivers.ts'
 import { LEARN_KEYS, learnedCaps } from '../../core/devices/learned.ts'
@@ -14,6 +14,7 @@ import { DaikinClient, DAIKIN_CAPS } from '../../core/wifi/daikin.ts'
 import { GREE_CAPS } from '../../core/wifi/gree.ts'
 import { app, attempt, connectHa, forgetHa, haStatus, rev, saveSettings, settings, toast } from '../app.ts'
 import { Icon } from '../ui/icons.tsx'
+import { BrandTile, brandOf, slug } from '../ui/brands.tsx'
 import { Field, Go, Page, Sheet, Sure } from '../ui/kit.tsx'
 import { EmitterForm, PhoneNote, PickEmitter } from './emitters.tsx'
 import { NAMES } from '../ui/remote.tsx'
@@ -23,9 +24,8 @@ export function AddMenu() {
     <Page title="Adicionar aparelho" back="inicio">
       <PhoneNote />
       <div class="list big">
+        <Go icon="remote" title="Escolher a marca" note={`Teste na hora ou procure pelo código. ${app.catalog.models.length} modelos de ${app.catalog.brands().length} marcas, por infravermelho`} href="#modelo" />
         <Go icon="search" title="Procurar na rede" note="Aparelhos Wi-Fi, emissores Broadlink e ESP32, Home Assistant" href="#buscar" />
-        <Go icon="remote" title="Escolher marca e modelo" note={`${app.catalog.models.length} modelos de ${app.catalog.brands().length} marcas, por infravermelho`} href="#modelo" />
-        <Go icon="question" title="Não sei o modelo" note="Testa códigos da marca até o ar responder" href="#testar" />
         <Go icon="copy" title="Aprender o controle original" note="Aponte o controle para um emissor que capta sinais" href="#aprender" />
         <Go icon="hub" title="Trazer do Home Assistant" note="Aparelhos que ele já controla, inclusive os de nuvem" href="#home-assistant" />
       </div>
@@ -57,54 +57,68 @@ function Finish({ draft, onCancel }: { draft: Draft; onCancel: () => void }) {
 }
 
 const EVIDENCE = { documented: 'Citado na documentação do protocolo', captured: 'Conferido com sinais reais', codes: 'Usa sinais gravados do original', user: 'Adicionado por você' }
-export function ModelFlow() {
-  const [brand, setBrand] = useState<string | null>(null), [q, setQ] = useState(''), [model, setModel] = useState<AcModel | null>(null), [caps, setCaps] = useState<Capabilities | null>(null), [em, setEm] = useState([...app.devices.emitters.keys()][0] ?? ''), [fin, setFin] = useState(false), [tried, setTried] = useState(false)
+/** Todas as marcas, ou os modelos de uma, com busca pelo código. */
+export function ModelFlow({ id }: { id?: string }) {
+  const brand = id ? brandOf(id) : undefined, [q, setQ] = useState(''), [model, setModel] = useState<AcModel | null>(null), [caps, setCaps] = useState<Capabilities | null>(null), [em, setEm] = useState(firstEmitter), [fin, setFin] = useState(false), [tried, setTried] = useState(false)
   useEffect(() => { setCaps(null); setTried(false); if (model) void attempt(async () => setCaps(await app.catalog.capabilities(model.control, model.caps))) }, [model])
-  const brands = useMemo(() => app.catalog.brands().filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase())), [q]), found = useMemo(() => (q.length > 1 || brand ? app.catalog.search(q, brand ?? undefined).slice(0, 150) : []), [q, brand])
+  const brands = useMemo(() => app.catalog.brands().filter((b) => !q || b.name.toLowerCase().includes(q.toLowerCase())), [q]), found = useMemo(() => (q.length > 1 || brand ? app.catalog.search(q, brand).slice(0, 150) : []), [q, brand])
   if (model) return (
-    <Page title={`${model.brand} ${model.name}`} back="modelo" action={<button type="button" class="btn quiet" onClick={() => setModel(null)}>Trocar</button>}>
+    <Page title={`${model.brand} ${model.name}`} back={id ? `modelos-${id}` : 'modelo'} action={<button type="button" class="ic" aria-label="Trocar de modelo" onClick={() => setModel(null)}><Icon n="close" /></button>}>
       <div class="cols">
         <section><h2>O que este modelo aceita</h2>
           {caps ? <dl class="facts"><dt>Modos</dt><dd>{caps.modes.map((m) => MODE_NAME[m]).join(', ')}</dd><dt>Temperatura</dt><dd>{caps.temp.min} a {fmtTemp(caps.temp.max)}</dd><dt>Ventilação</dt><dd>{caps.fans.length > 1 ? `${caps.fans.length} opções` : 'automática, sem escolha'}</dd><dt>Aletas</dt><dd>{[caps.swingV.length > 1 && 'vertical', caps.swingH.length > 1 && 'horizontal'].filter(Boolean).join(' e ') || 'sem comando'}</dd><dt>Extras</dt><dd>{caps.features.map((f) => NAMES[f]).join(', ') || 'nenhum'}</dd>
             <dt>Protocolo</dt><dd>{model.control.kind === 'irremote' ? model.control.protocol : 'Sinais gravados'}</dd><dt>Origem</dt><dd>{EVIDENCE[model.evidence]}. {model.source}</dd></dl> : <p>Carregando</p>}
         </section>
         <section><h2>Quem vai emitir o sinal</h2><PickEmitter value={em} onChange={setEm} />
-          <div class="acts"><button type="button" class="btn quiet" disabled={!em || !caps} onClick={() => attempt(async () => { await tryControl(model.control, caps!, em); setTried(true) })}><Icon n="ir" size={20} />Testar: ligar</button><button type="button" class="btn" disabled={!em || !caps} onClick={() => setFin(true)}>Continuar</button></div>
-          {tried && <p>Sinal enviado. O ar ligou? Se sim, continue. Se não, confira a posição do emissor ou <a href="#testar">teste outros códigos</a>.</p>}</section>
+          <div class="acts"><button type="button" class="btn quiet" disabled={!em || !caps} onClick={() => attempt(async () => { await tryControl(model.control, caps!, em, true); setTried(true) })}><Icon n="ir" size={20} />Testar: ligar</button><button type="button" class="btn" disabled={!em || !caps} onClick={() => setFin(true)}>Continuar</button></div>
+          {tried && <p>Sinal enviado. O ar ligou? Se sim, continue. Se não, confira a posição do emissor ou <a href={`#marca-${slug(model.brand)}`}>teste outros códigos</a>.</p>}</section>
       </div>
       {fin && caps && <Finish onCancel={() => setFin(false)} draft={{ brand: model.brand, model: model.name, modelId: model.id, layout: model.layout, caps, link: { type: 'ir', control: model.control, emitterId: em } }} />}
     </Page>)
   return (
-    <Page title={brand ?? 'Marca e modelo'} back="adicionar" action={brand ? <button type="button" class="btn quiet" onClick={() => { setBrand(null); setQ('') }}>Outra marca</button> : undefined}>
-      <Field label="Procurar"><input id="busca-modelo" type="search" placeholder={brand ? 'Código do aparelho ou do controle' : 'Marca, código do aparelho ou do controle'} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></Field>
-      {!brand && brands.length > 0 && <><h2>Marcas</h2><div class="brands">{brands.map((b) => <button type="button" onClick={() => { setBrand(b.name); setQ('') }}><b>{b.name}</b><small>{b.count}</small></button>)}</div></>}
+    <Page title={brand ? `Modelos ${brand}` : 'Escolha a marca'} back={brand ? `marca-${id}` : 'inicio'}>
+      <Field label="Procurar"><input id="busca-modelo" type="search" placeholder={brand ? 'Código do aparelho ou do controle' : 'Marca ou código do aparelho'} value={q} onInput={(e) => setQ(e.currentTarget.value)} /></Field>
+      {!brand && brands.length > 0 && <div class="tiles">{brands.map((b) => <BrandTile key={b.name} name={b.name} />)}</div>}
       {found.length > 0 && <><h2>Modelos</h2><div class="list">{found.map((m) => <Go key={m.id} title={brand ? m.name : `${m.brand} ${m.name}`} note={`${m.type === 'remote' ? 'Controle remoto' : 'Aparelho'}. ${EVIDENCE[m.evidence]}`} onClick={() => { setModel(m); scrollTo(0, 0) }} />)}</div></>}
-      {(q.length > 1 || brand) && found.length === 0 && <div class="empty"><p>Nenhum modelo com esse nome. O código costuma estar atrás do controle remoto.</p></div>}
-      {(brand || q.length > 1) && <Go icon="question" title="Não achei o meu" note="Testar os códigos mais usados pela marca" href="#testar" />}
+      {(brand || q.length > 1) && found.length === 0 && brands.length === 0 && <div class="empty"><p>Nenhuma marca ou modelo com esse nome. O código costuma estar atrás do controle remoto.</p></div>}
+      {brand && found.length === 0 && <div class="empty"><p>Nenhum modelo {brand} com esse código.</p><a class="btn" href={`#marca-${id}`}>Testar os códigos da marca</a></div>}
     </Page>
   )
 }
-async function tryControl(control: IrControl, caps: Capabilities, emitterId: string) {
-  const s = clampState({ ...DEFAULT_STATE, power: true, mode: 'cool', temp: 23 }, caps), r = await buildSignals(control, app.devices.services, { id: 'teste', caps }, s, null), e = await app.devices.getEmitter(emitterId)
+/** O celular, se ele emitir; senão, o primeiro emissor cadastrado. */
+const firstEmitter = () => { const l = [...app.devices.emitters.values()]; return (l.find((e) => e.type === 'phone') ?? l[0])?.id ?? '' }
+async function tryControl(control: IrControl, caps: Capabilities, emitterId: string, power: boolean) {
+  const s = clampState({ ...DEFAULT_STATE, power, mode: 'cool', temp: 23 }, caps), r = await buildSignals(control, app.devices.services, { id: 'teste', caps }, s, null), e = await app.devices.getEmitter(emitterId)
   for (const x of r.signals) await e.send(x, { control, state: s, prev: null })
 }
 
-export function TryFlow() {
-  const [brand, setBrand] = useState(''), [em, setEm] = useState([...app.devices.emitters.keys()][0] ?? ''), [i, setI] = useState(-1), [busy, set] = useState(false), [fin, setFin] = useState<Draft | null>(null)
-  const list = useMemo(() => (brand ? app.catalog.candidates(brand) : []), [brand]), c = list[i]
-  const go = async (n: number) => { set(true); setI(n); await attempt(async () => tryControl(list[n].control, await app.catalog.capabilities(list[n].control), em)); set(false) }
-  return (
-    <Page title="Descobrir pelo teste" back="adicionar">
-      {i < 0 ? <><p class="lead">Desligue o ar pelo controle original e aponte o emissor para ele. O aplicativo envia "ligar em 23 °C" com um código de cada vez; você diz quando o ar responder.</p>
-        <Field label="Marca do aparelho"><select id="teste-marca" value={brand} onChange={(e) => setBrand(e.currentTarget.value)}><option value="">Escolha</option>{app.catalog.brands().map((b) => <option value={b.name}>{b.name}</option>)}</select></Field>
-        <h2>Emissor</h2><PickEmitter value={em} onChange={setEm} /><div class="acts"><button type="button" class="btn" disabled={!brand || !em} onClick={() => go(0)}>Começar</button></div></>
-        : c ? <div class="try"><p class="count">Código {i + 1} de {list.length}</p><div class={`beam ${busy ? 'go' : ''}`}><Icon n="ir" size={40} /><i /><Icon n="cool" size={40} /></div><h2>{busy ? 'Enviando' : 'O ar ligou?'}</h2><p class="dim">{c.fromBrand ? `Usado em ${brand} ${c.label}` : `Protocolo comum a várias marcas: ${c.label}`}</p>
-          <div class="acts"><button type="button" class="btn quiet" disabled={busy} onClick={() => go(i)}>Repetir</button><button type="button" class="btn quiet" disabled={busy} onClick={() => (i + 1 < list.length ? go(i + 1) : setI(list.length))}>Não, próximo</button>
-            <button type="button" class="btn" disabled={busy} onClick={() => attempt(async () => setFin({ brand, model: c.fromBrand ? `compatível com ${c.label}` : c.label, layout: c.layout, caps: await app.catalog.capabilities(c.control), link: { type: 'ir', control: c.control, emitterId: em } }))}>Sim, ligou</button></div></div>
-          : <div class="empty"><Icon n="alert" size={40} /><p>Nenhum código funcionou. Confira se o emissor vê o aparelho de frente, ou ensine o controle original ao aplicativo.</p><div class="chips"><button type="button" class="btn quiet" onClick={() => setI(-1)}>Recomeçar</button><a class="btn" href="#aprender">Aprender o controle</a></div></div>}
-      {fin && <Finish draft={fin} onCancel={() => setFin(null)} />}
-    </Page>
-  )
+/** Teste do controle: um código por vez, até o ar responder. */
+export function BrandFlow({ id }: { id: string }) {
+  void rev.value
+  const brand = brandOf(id), list = useMemo(() => (brand ? app.catalog.candidates(brand) : []), [brand]), [em, setEm] = useState(firstEmitter), [i, setI] = useState(0), [sent, setSent] = useState<boolean | null>(null), [busy, set] = useState(false), [swap, setSwap] = useState(false), [fin, setFin] = useState<Draft | null>(null)
+  const emitter = app.devices.emitters.get(em) ?? app.devices.emitters.get(firstEmitter()), c = list[i], own = list.filter((x) => x.fromBrand).length, line = useRef<HTMLDivElement>(null)
+  useEffect(() => { line.current?.querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [i])
+  if (!brand) return <Page title="Marca não encontrada" back="modelo"><p /></Page>
+  /** O mesmo botão liga e, no toque seguinte, desliga: dá para conferir os dois. */
+  const fire = async (n: number, on: boolean) => { set(true); setI(n); setSent(null); await attempt(async () => { await tryControl(list[n].control, await app.catalog.capabilities(list[n].control), emitter!.id, on); setSent(on) }); set(false) }
+  const move = (n: number) => { setI(n); setSent(null) }, phone = emitter?.type === 'phone', models = `#modelos-${id}`
+  const page = (body: any) => <Page title="Testar controle" back="modelo" class="try" action={<a class="ic" href={models} aria-label={`Procurar modelo ${brand} pelo código`}><Icon n="search" /></a>}>{body}{swap && <Sheet title="Quem vai emitir o sinal" onClose={() => setSwap(false)}><PickEmitter value={emitter?.id ?? ''} onChange={(x) => { setEm(x); setSwap(false); setSent(null) }} /></Sheet>}{fin && <Finish draft={fin} onCancel={() => setFin(null)} />}</Page>
+  if (!emitter) return page(<div class="empty"><Icon n="ir" size={44} /><h2>Falta quem emita o sinal</h2>
+    {app.platform.kind === 'web' ? <><p>O navegador não emite infravermelho nem alcança emissores da rede. Use o aplicativo Android, ou traga o ar do Home Assistant.</p><div class="chips"><a class="btn" href="#instalar"><Icon n="download" size={20} />Instalar no Android</a><a class="btn quiet" href="#home-assistant">Home Assistant</a></div></>
+      : <><p>Este celular não tem infravermelho. Para controlar um ar {brand}, use um emissor Broadlink, ESP32 ou Tasmota na mesma rede Wi-Fi.</p><div class="chips"><a class="btn" href="#buscar"><Icon n="search" size={20} />Procurar emissor na rede</a><button type="button" class="btn quiet" onClick={() => setSwap(true)}>Cadastrar pelo endereço</button></div></>}</div>)
+  if (!c) return page(<div class="empty"><Icon n="alert" size={44} /><h2>Nenhum código funcionou</h2><p>{phone ? 'Chegue mais perto e aponte o topo do celular para o ar.' : `Confira se "${emitter.name}" vê o aparelho de frente.`} Se ainda assim não responder, ensine o controle original ao aplicativo.</p><div class="chips"><button type="button" class="btn quiet" onClick={() => move(0)}>Recomeçar</button><a class="btn" href="#aprender">Aprender o controle</a></div></div>)
+  return page(<>
+    <div class="chips line" role="radiogroup" aria-label="Códigos" ref={line}>{list.map((x, n) => <button type="button" role="radio" class="opt" aria-checked={n === i} disabled={busy} onClick={() => move(n)}>{x.fromBrand ? `${brand} ${n + 1}` : `Outro ${n - own + 1}`}</button>)}</div>
+    <div class="shot"><button type="button" class="ic" aria-label="Código anterior" disabled={busy || i === 0} onClick={() => move(i - 1)}><Icon n="back" /></button>
+      <button type="button" class={`zap ${busy ? 'go' : ''} ${sent !== null ? 'sent' : ''}`} aria-label={sent ? 'Testar: desligar' : 'Testar: ligar'} disabled={busy} onClick={() => fire(i, !sent)}><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="92" /><path d="M58.6 27.6A83 83 0 1 0 141.4 27.6M100 17V84" /></svg></button>
+      <button type="button" class="ic" aria-label="Próximo código" disabled={busy || i === list.length - 1} onClick={() => move(i + 1)}><Icon n="next" /></button></div>
+    <div class="ask" aria-live="polite"><h2>{busy ? 'Enviando' : sent === null ? 'Toque para ligar o ar' : sent ? 'O ar ligou?' : 'O ar desligou?'}</h2>
+      <p>{sent !== null ? 'Se respondeu, é este. Se não, passe para o próximo código.' : phone ? 'Aponte o topo do celular para o aparelho e toque no botão. Ele deve ligar em 23 °C.' : `"${emitter.name}" precisa ver o aparelho de frente. Ele deve ligar em 23 °C.`}</p>
+      <p>{c.fromBrand ? `Código ${i + 1} de ${list.length}, usado em ${brand} ${c.label}.` : `Código ${i + 1} de ${list.length}, comum a várias marcas (${c.label}).`} <button type="button" class="opt" onClick={() => setSwap(true)}><Icon n="ir" size={18} />{emitter.name}</button></p></div>
+    <div class="dock">{sent === null ? <a class="pill" href={models}><span class="disc"><Icon n="search" size={24} /></span>Sei o código do modelo</a> : <>
+      <button type="button" class="pill" disabled={busy} onClick={() => (i + 1 < list.length ? fire(i + 1, true) : move(list.length))}><span class="disc"><Icon n="close" size={24} /></span>Não, próximo</button>
+      <button type="button" class="pill yes" disabled={busy} onClick={() => attempt(async () => setFin({ brand, model: c.fromBrand ? `compatível com ${c.label}` : c.label, layout: c.layout, caps: await app.catalog.capabilities(c.control), link: { type: 'ir', control: c.control, emitterId: emitter.id } }))}><span class="disc"><Icon n="check" size={24} /></span>Sim, funcionou</button></>}</div>
+  </>)
 }
 
 const LEARN_NAME: Record<string, string> = { power: 'Liga/desliga (mesma tecla)', on: 'Ligar', off: 'Desligar', 'temp+': 'Temperatura +', 'temp-': 'Temperatura −', mode: 'Modo', fan: 'Ventilação', swingV: 'Aleta vertical', swingH: 'Aleta horizontal' }
@@ -185,7 +199,7 @@ export function HomeAssistantScreen() {
         {tips.length > 0 && <><h2>Parecem ser o mesmo aparelho</h2><div class="list">{tips.map((t) => <div class="row"><Icon n="hub" /><div class="row-t"><b>{t.device.name} e {t.climate.name}</b><small>{t.climate.entity.entity_id}</small></div><button type="button" class="btn" onClick={() => link(t.device.id, t.climate)}>Associar</button></div>)}</div></>}
         <h2>{list.length} {list.length === 1 ? 'aparelho de clima' : 'aparelhos de clima'}</h2>
         <div class="list">{list.map((c) => { const e = h!.entities.get(c.entity.entity_id) ?? c.entity, r = haState(e, h!.fahrenheit), d = linked(e.entity_id); return (
-          <div class="row wrap"><Icon n="hub" /><div class="row-t"><b>{c.name}</b><small>{[c.area, c.manufacturer, c.model].filter(Boolean).join(', ')}</small><small>{r.confidence === 'unknown' ? 'Indisponível' : r.state.power ? `${MODE_NAME[r.state.mode]}, ${fmtTemp(r.state.temp)}` : 'Desligado'}{r.state.roomTemp !== null ? `, ambiente ${fmtTemp(r.state.roomTemp)}` : ''}{r.confidence === 'estimated' ? ' (sem retorno do aparelho)' : ''}</small></div>
+          <div class="row"><Icon n="hub" /><div class="row-t"><b>{c.name}</b><small>{[c.area, c.manufacturer, c.model].filter(Boolean).join(', ')}</small><small>{r.confidence === 'unknown' ? 'Indisponível' : r.state.power ? `${MODE_NAME[r.state.mode]}, ${fmtTemp(r.state.temp)}` : 'Desligado'}{r.state.roomTemp !== null ? `, ambiente ${fmtTemp(r.state.roomTemp)}` : ''}{r.confidence === 'estimated' ? ' (sem retorno do aparelho)' : ''}</small></div>
             {d ? <a class="btn quiet" href={`#ar-${d.id}`} aria-label={`Abrir ${d.name}`}>Abrir</a> : <><button type="button" class="btn quiet" disabled={!free.length} onClick={() => setAssoc(c)}>Associar</button><button type="button" class="btn" onClick={() => setFin({ brand: c.manufacturer ?? 'Home Assistant', model: c.model ?? '', layout: app.catalog.models.find((m) => m.brand === c.manufacturer)?.layout ?? 'universal', caps: haCaps(e, h!.fahrenheit), link: { type: 'ha', entityId: e.entity_id }, name: c.name, room: c.area ?? '' })}>Adicionar</button></>}</div>) })}</div>
       </>}
       {assoc && <Sheet title={`Associar ${assoc.name}`} onClose={() => setAssoc(null)}><p>O aparelho escolhido passa a ser comandado pelo Home Assistant. O canal atual fica de reserva.</p><div class="list">{free.map((d) => <Go title={d.name} note={[d.room, d.brand].filter(Boolean).join(', ')} onClick={() => link(d.id, assoc)} />)}</div></Sheet>}

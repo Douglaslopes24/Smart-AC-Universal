@@ -2,7 +2,9 @@ import java.util.Properties
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
-// Assinatura de lançamento: crie android/keystore.properties (fora do git). Sem ele, só o APK de teste é gerado assinado.
+// A versão vem do package.json: 1.2.3 vira o código 10203.
+val appVersion = Regex("\"version\":\\s*\"(\\d+\\.\\d+\\.\\d+)\"").find(rootProject.file("../package.json").readText())!!.groupValues[1]
+// Assinatura de lançamento: android/keystore.properties, fora do git (docs/INSTALACAO.md). Sem ele, o APK de lançamento sai sem assinatura.
 val signing = Properties().apply { val f = rootProject.file("keystore.properties"); if (f.exists()) f.inputStream().use { load(it) } }
 
 android {
@@ -12,8 +14,8 @@ android {
         applicationId = "br.smartac.universal"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersion.split('.').map(String::toInt).let { (a, b, c) -> a * 10000 + b * 100 + c }
+        versionName = appVersion
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {

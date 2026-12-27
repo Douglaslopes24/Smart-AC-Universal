@@ -16,7 +16,7 @@ python-broadlink, de Mike Ryan, Matthew Garrett e colaboradores. MIT.
   Referência do protocolo implementado em core/emitters/broadlink.ts.
 
 Preact e @preact/signals. MIT.
-Red Hat Display e Red Hat Text. SIL Open Font License 1.1.
+Blinker, The Blinker Project Authors (https://github.com/supertype-de/Blinker). SIL Open Font License 1.1.
 
 Texto da licença MIT aplicável aos componentes acima:
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated

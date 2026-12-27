@@ -21,3 +21,4 @@ android/keystore.properties
 *.jks
 firmware/**/.pio
 smoke
+*.p12

@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ground">#EEF1EF</color>
-    <bool name="light">true</bool>
-    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- Fundo da abertura, igual ao da página. Depois dela, quem define as cores é a própria página (ui.bars). -->
+    <color name="ground">#06080B</color>
+    <!-- Claro ou escuro muda só o que o navegador informa à página quando o tema é "Automático". -->
+    <style name="Base" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="App" parent="Base">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@color/ground</item>
-        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

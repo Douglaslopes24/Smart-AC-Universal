@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 /** Imita a casca Android para conferir o contrato: mesmos métodos, mesmo formato de resposta de Bridge.kt. */
-const shell = (opt: { ir: boolean }) => {
+const shell = (opt: { ir: boolean; latest?: string }) => {
   const w = window as any, secrets: Record<string, string> = {}
   w.calls = []
   w.SmartACNative = {
@@ -13,7 +13,8 @@ const shell = (opt: { ir: boolean }) => {
       else if (method === 'secret.get') reply({ value: secrets[a.name] ?? null })
       else if (method === 'secret.set') { secrets[a.name] = a.value; reply(null) }
       else if (method === 'alarm.sync') reply({ exact: true })
-      else if (['ir.transmit', 'secret.remove', 'alarm.done', 'net.info', 'udp.close'].includes(method)) reply(null)
+      else if (method === 'http' && a.url.startsWith('https://api.github.com/')) reply({ status: 200, body: JSON.stringify({ tag_name: opt.latest ?? 'v0.0.1' }) })
+      else if (['ui.bars', 'ir.transmit', 'secret.remove', 'alarm.done', 'net.info', 'udp.close'].includes(method)) reply(null)
       else reply({ code: 'unsupported', message: `Método desconhecido: ${method}` }, false)
     },
   }
@@ -26,7 +27,7 @@ test('Android: acha sozinho o infravermelho do celular, emite, agenda e atende o
   await page.evaluate(() => { location.hash = 'emissores' }); await expect(page.locator('.list').first()).toContainText('Este celular'); await expect(page.locator('.phone')).toContainText('tem infravermelho')
   await page.evaluate(() => { location.hash = 'modelo' }); await page.getByLabel('Procurar').fill('AKB73757604'); await page.locator('.list .row').first().click()
   await page.getByRole('button', { name: 'Continuar' }).click(); await page.getByRole('button', { name: 'Salvar aparelho' }).click()
-  await page.locator('.remote').getByRole('button', { name: 'Ligar', exact: true }).click(); await expect(page.locator('.conf b')).toHaveText('Estimado')
+  await page.locator('.deck').getByRole('button', { name: 'Ligar', exact: true }).click(); await expect(page.locator('.conf b')).toHaveText('Estimado')
   const sent = await calls(page, 'ir.transmit'); expect(sent).toHaveLength(1); expect(sent[0].frequency).toBe(38000); expect(sent[0].pulses.length).toBeGreaterThan(50)
   await page.evaluate(() => { location.hash = 'automacoes' }); await page.getByRole('button', { name: 'Nova' }).click(); await page.getByRole('button', { name: 'Salvar' }).click(); await expect(page.locator('dialog')).toHaveCount(0)
   const { alarms } = (await calls(page, 'alarm.sync')).at(-1); expect(alarms).toHaveLength(1); expect(alarms[0].at).toBeGreaterThan(Date.now())
@@ -37,6 +38,24 @@ test('Android: acha sozinho o infravermelho do celular, emite, agenda e atende o
   await page.goto('about:blank'); await page.goto(`/#executar-${alarms[0].id}`); await expect.poll(async () => (await calls(page, 'alarm.done')).length).toBe(1)
   await page.goto('about:blank'); await page.goto('/#executar-reagendar')
   await expect.poll(async () => (await calls(page, 'alarm.done')).length).toBe(1); expect((await calls(page, 'alarm.sync')).at(-1).alarms).toHaveLength(1); expect(await calls(page, 'ir.transmit')).toHaveLength(0)
+})
+test('Android: primeira abertura vai da marca ao controle em poucos toques, com as barras do sistema na cor da tela', async ({ page }) => {
+  await page.addInitScript(shell, { ir: true }); await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Qual é a marca do seu ar?' })).toBeVisible(); await expect(page.locator('.phone')).toContainText('tem infravermelho')
+  await page.locator('.tiles').getByRole('link', { name: 'LG', exact: true }).click(); await expect(page.locator('.ask')).toContainText('Aponte o topo do celular')
+  await page.getByRole('button', { name: 'Testar: ligar' }).click(); await page.getByRole('button', { name: 'Sim, funcionou' }).click(); await page.getByRole('button', { name: 'Salvar aparelho' }).click()
+  await expect(page.locator('.control')).toBeVisible(); expect(await calls(page, 'ir.transmit')).toHaveLength(1)
+  const bars = async () => (await calls(page, 'ui.bars')).at(-1); await expect.poll(bars).toEqual({ top: '#171d21', bottom: '#121518', light: false })
+  await page.locator('.deck').getByRole('button', { name: 'Ligar', exact: true }).click(); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#121518', light: false })
+})
+test('Android: avisa da versão nova uma vez por dia, e só se a pessoa deixar', async ({ page }) => {
+  const asked = () => page.evaluate(() => (window as any).calls.filter((c: any) => c[0] === 'http').length)
+  await page.addInitScript(shell, { ir: true, latest: 'v99.0.0' }); await page.goto('/'); await expect(page.locator('.offer')).toContainText('Versão 99.0.0 disponível'); await expect(page.locator('.offer a')).toHaveAttribute('href', /releases\/latest\/download\/smart-ac-universal\.apk$/)
+  await page.reload(); await expect(page.locator('.tiles')).toBeVisible(); await page.waitForTimeout(300); expect(await asked()).toBe(0)
+  await page.evaluate(() => { location.hash = 'ajustes' }); await page.getByRole('switch', { name: 'Avisar quando sair versão nova' }).click(); await page.getByRole('button', { name: 'Verificar' }).click(); await expect(page.getByText('Versão 99.0.0 disponível')).toBeVisible()
+})
+test('Android sem infravermelho: na marca, explica o que falta em vez de fingir que emite', async ({ page }) => {
+  await page.addInitScript(shell, { ir: false }); await page.goto('/#marca-samsung'); await expect(page.getByRole('heading', { name: 'Falta quem emita o sinal' })).toBeVisible(); await expect(page.locator('.try')).toContainText('Este celular não tem infravermelho'); await expect(page.locator('.zap')).toHaveCount(0)
 })
 test('Android sem infravermelho: avisa e não oferece emitir pelo celular', async ({ page }) => {
   await page.addInitScript(shell, { ir: false }); await page.goto('/#emissores'); await page.getByRole('button', { name: 'Adicionar' }).first().click()

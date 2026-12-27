@@ -5,8 +5,8 @@ import { FAN_NAME, FEATURE_NAME, fmtTemp, MODE_NAME, SWING_V_NAME } from '../../
 import { FEATURES, type AcState, type Mode } from '../../core/state/types.ts'
 import { app, attempt, autoRev, layoutOf, measure, rev, saveSettings, send, settings, toast } from '../app.ts'
 import { Icon, MODE_ICON } from '../ui/icons.tsx'
-import { ago, Field, Sheet, when } from '../ui/kit.tsx'
-import { ModernRemote, OriginalRemote } from '../ui/remote.tsx'
+import { ago, Field, Segmented, Sheet, when } from '../ui/kit.tsx'
+import { Dial, ModernRemote, OriginalRemote } from '../ui/remote.tsx'
 import { AcUnit } from '../ui/unit.tsx'
 import { CONF, commText, linkIcon, viaName } from './home.tsx'
 
@@ -27,31 +27,32 @@ function Inner({ d, sheet, open }: { d: Device; sheet: 'state' | 'timer' | 'foll
   // Ao abrir a tela, lê o estado de agora em vez de esperar a próxima leitura periódica.
   useEffect(() => { if (d.link.type !== 'ir') void app.devices.refresh(d.id) }, [d.id])
   const special = { timer: () => open('timer'), followMe: () => (s.followMe ? send(d, { followMe: false }) : open('follow')) }
-  const timer = t ? new Date(t.next!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null
+  const timer = t ? `${t.action.power === false ? 'Desliga' : 'Liga'} às ${new Date(t.next!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : null
   const flags = FEATURES.filter((f) => s[f] && d.caps.features.includes(f) && f !== 'light' && f !== 'beep')
-  const skin = (v: 'original' | 'modern') => app.devices.updateDevice(d.id, { look: { ...d.look, skin: v } })
+  const modern = d.look.skin === 'modern', skin = <Segmented label="Aparência" value={d.look.skin} onChange={(v) => attempt(() => app.devices.updateDevice(d.id, { look: { ...d.look, skin: v } }))} options={[{ id: 'modern', text: 'Moderno' }, { id: 'original', text: 'Controle original' }]} />
   return (
     <main class={`control ${s.power ? `m-${s.mode}` : 'm-off'} bg-${d.look.background} skin-${d.look.skin}`} style={photo ? { '--photo': `url(${photo})` } : undefined}>
       <div class="stage">
         <header class="top"><a class="ic" href="#inicio" aria-label="Voltar"><Icon n="back" /></a><div><h1>{d.name}</h1><p>{[d.room, d.brand, d.model].filter(Boolean).join(' · ')}</p></div><a class="ic" href={`#ajustar-${d.id}`} aria-label="Personalizar"><Icon n="sliders" /></a></header>
-        <AcUnit s={s} caps={d.caps} confidence={live.confidence} pending={live.pending} />
+        {modern ? <div class="hero"><AcUnit s={s} caps={d.caps} confidence={live.confidence} pending={live.pending} fall={3.1} /><Dial d={d} live={live} /></div>
+          : <AcUnit s={s} caps={d.caps} confidence={live.confidence} pending={live.pending} />}
         <div class="now">
-          <ul>
+          {!modern && <ul>
             <li><Icon n={s.power ? MODE_ICON[s.mode] : 'power'} size={20} />{s.power ? MODE_NAME[s.mode] : 'Desligado'}</li>
             {s.power && s.mode !== 'fan' && <li><Icon n="temp" size={20} />{live.confidence === 'unknown' ? 'Sem leitura' : fmtTemp(s.temp)}</li>}
             {s.power && d.caps.fans.length > 1 && <li><Icon n="fan" size={20} class={`spin l${s.fan}`} />{FAN_NAME[s.fan]}</li>}
             {s.power && s.swingV !== 'off' && <li><Icon n="swingV" size={20} />{SWING_V_NAME[s.swingV]}</li>}
             {s.power && flags.map((f) => <li><Icon n={f} size={20} />{FEATURE_NAME[f]}</li>)}
             {s.roomTemp !== null && <li class="room">Ambiente {fmtTemp(Math.round(s.roomTemp * 10) / 10)}</li>}
-            {timer && <li><Icon n="timer" size={20} />{t!.action.power === false ? 'Desliga' : 'Liga'} às {timer}</li>}
-          </ul>
-          <button type="button" class={`conf c-${live.confidence}`} onClick={() => open('state')}><Icon n={k.icon} size={22} /><span><b>{live.pending ? 'Enviando' : k.text}</b><small>{live.error ?? (live.lastCommand ? `${live.lastCommand}, ${ago(live.updatedAt)}` : 'Toque para entender')}</small></span></button>
+            {timer && <li><Icon n="timer" size={20} />{timer}</li>}
+          </ul>}
+          <button type="button" class={`conf c-${live.confidence} ${live.error ? 'err' : ''}`} onClick={() => open('state')}><Icon n={k.icon} size={22} /><span><b>{live.pending ? 'Enviando' : k.text}</b><small>{live.error ?? (live.lastCommand ? `${live.lastCommand}, ${ago(live.updatedAt)}` : 'Toque para entender')}</small></span></button>
         </div>
       </div>
       <div class="deck">
-        <div class="skin" role="radiogroup" aria-label="Aparência"><button type="button" role="radio" aria-checked={d.look.skin === 'original'} onClick={() => skin('original')}>Controle original</button><button type="button" role="radio" aria-checked={d.look.skin === 'modern'} onClick={() => skin('modern')}>Moderno</button></div>
+        {!modern && skin}
         {d.shortcuts.length > 0 && <div class="shorts">{d.shortcuts.map((x) => <button type="button" onClick={() => send(d, x.patch)}><Icon n="star" size={18} />{x.name}</button>)}</div>}
-        {d.look.skin === 'original' ? <OriginalRemote d={d} live={live} l={l} special={special} timer={timer} /> : <ModernRemote d={d} live={live} l={l} special={special} />}
+        {modern ? <><ModernRemote d={d} live={live} l={l} special={special} timer={timer} />{skin}</> : <OriginalRemote d={d} live={live} l={l} special={special} timer={timer} />}
       </div>
       {sheet === 'state' && <StateSheet d={d} close={() => open(null)} />}
       {sheet === 'timer' && <TimerSheet d={d} close={() => open(null)} />}

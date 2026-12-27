@@ -111,7 +111,7 @@ export class DeviceManager {
   // ---------- Aparelhos ----------
   async addDevice(d: Omit<Device, 'id' | 'createdAt' | 'look' | 'shortcuts' | 'defaultTemp'> & Partial<Pick<Device, 'look' | 'shortcuts' | 'defaultTemp' | 'id'>>): Promise<Device> {
     const dev: Device = {
-      look: { skin: 'original', order: [], hidden: [], body: null, background: 'mode' }, shortcuts: [], defaultTemp: null,
+      look: { skin: 'modern', order: [], hidden: [], body: null, background: 'mode' }, shortcuts: [], defaultTemp: null,
       ...d, id: d.id ?? uid(), createdAt: Date.now() + this.devices.size,
     }
     await this.store.put('devices', dev.id, dev)

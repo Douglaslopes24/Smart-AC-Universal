@@ -14,11 +14,14 @@ import { WebVault } from '../core/security/vault.ts'
 import { SIM_BRIDGE_PASSWORD, SIM_HA_TOKEN, SIM_HA_URL, SIM_MODELS, VirtualHouse } from '../core/sim/house.ts'
 import type { AcState } from '../core/state/types.ts'
 import { openStore, type Store } from '../core/storage/store.ts'
+import { isNewer } from '../core/util/version.ts'
 import { DAIKIN_CAPS } from '../core/wifi/daikin.ts'
 
 export type Theme = 'system' | 'light' | 'dark'
-export interface Settings { theme: Theme; haUrl: string; catalogUrl: string; vibrate: boolean; follow: Record<string, string> }
-const DEFAULTS: Settings = { theme: 'system', haUrl: '', catalogUrl: 'https://raw.githubusercontent.com/Douglaslopes24/Smart-AC-Universal/main/data/updates/manifest.json', vibrate: true, follow: {} }
+/** `look` marca qual visual a pessoa já recebeu; ver restyle(). */
+export interface Settings { theme: Theme; haUrl: string; catalogUrl: string; vibrate: boolean; follow: Record<string, string>; updates: boolean; look: number }
+const LOOK = 2
+const DEFAULTS: Settings = { theme: 'dark', updates: true, look: LOOK, haUrl: '', catalogUrl: 'https://raw.githubusercontent.com/Douglaslopes24/Smart-AC-Universal/main/data/updates/manifest.json', vibrate: true, follow: {} }
 
 export interface App { mode: 'sim' | 'real'; store: Store; platform: Platform; catalog: Catalog; ir: IrEngine; devices: DeviceManager; automations: Automations; house: VirtualHouse | null; layouts: Map<string, RemoteLayout> }
 
@@ -54,7 +57,8 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
   if (app) { app.devices.stopWatching(); app.devices.disconnectHomeAssistant(); app.automations.stop(); app.house?.stop() }
   try {
     const store = await openStore(mode === 'sim' ? 'smartac-sim' : 'smartac')
-    settings.value = { ...DEFAULTS, ...(await store.get<Partial<Settings>>('settings', 'app')) }
+    const saved = await store.get<Partial<Settings>>('settings', 'app')
+    settings.value = { ...DEFAULTS, ...saved, ...(saved ? { look: saved.look ?? 1 } : {}) }
     const [ir, base, drawings] = await Promise.all([IrEngine.load(), import('../data/catalog.json'), import('../data/layouts.json')])
     const catalog = new Catalog(base.default as any, store, async (id) => { const f = codes[`../data/codes/${id}.json`]; if (!f) throw new Error(`Códigos ${id} não encontrados`); return (await f()) as any })
     await catalog.load()
@@ -80,6 +84,7 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
       house.onChange(() => { houseRev.value++; clearTimeout(t); t = setTimeout(() => void store.put('settings', 'house', house!.snapshot()), 600) })
     }
     await devices.load()
+    await restyle()
     if (mode === 'sim' && !(await store.get('settings', 'seeded'))) await seed()
     await findPhoneIr()
     await automations.load()
@@ -90,6 +95,32 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
     booting.value = null
     return app
   } catch (e: any) { booting.value = `Erro: ${e.message}`; throw e }
+}
+
+/** Quem já usava o visual antigo passa uma vez para o novo: tema escuro e controle moderno. Depois disso, vale a escolha da pessoa. */
+async function restyle() {
+  if (settings.value.look >= LOOK) return
+  for (const d of app.devices.list()) await app.devices.updateDevice(d.id, { look: { ...d.look, skin: 'modern' } })
+  await saveSettings({ theme: 'dark', look: LOOK })
+}
+
+// ---------- Aplicativo Android: baixar e atualizar
+export const VERSION: string = __VERSION__
+const REPO = 'Douglaslopes24/Smart-AC-Universal'
+/** Sempre o APK da versão mais nova. */
+export const APK_URL = `https://github.com/${REPO}/releases/latest/download/smart-ac-universal.apk`
+export const REPO_URL = `https://github.com/${REPO}`
+export const newVersion = signal<string | null>(null)
+/** Pergunta ao GitHub qual é a versão publicada. Devolve a nova, ou null se esta já é a mais nova. */
+export async function checkUpdate(): Promise<string | null> {
+  const tag = String(JSON.parse(await getText(`https://api.github.com/repos/${REPO}/releases/latest`)).tag_name ?? '')
+  await app.store.put('settings', 'updateCheck', Date.now())
+  return (newVersion.value = isNewer(tag, VERSION) ? tag.replace(/^v/, '') : null)
+}
+/** No Android, no máximo uma vez por dia e só se a pessoa deixar. Falha em silêncio: é só um aviso. */
+export async function dailyUpdateCheck() {
+  if (app.platform.kind !== 'android' || !settings.value.updates || Date.now() - ((await app.store.get<number>('settings', 'updateCheck')) ?? 0) < 86_400_000) return
+  await checkUpdate().catch(() => {})
 }
 
 /** Tem infravermelho no próprio celular? null enquanto não se sabe. */
