@@ -47,6 +47,10 @@ test('Android: primeira abertura vai da marca ao controle em poucos toques, com 
   await expect(page.locator('.control')).toBeVisible(); expect(await calls(page, 'ir.transmit')).toHaveLength(1)
   const bars = async () => (await calls(page, 'ui.bars')).at(-1); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#121518', light: false })
   await page.locator('.deck').getByRole('button', { name: 'Desligar', exact: true }).click(); await expect.poll(bars).toEqual({ top: '#171d21', bottom: '#121518', light: false })
+  // Embaixo, a barra segue o que encosta no rodapé: o fundo em Ajustes, o painel das marcas no início, e de novo o fundo quando o painel sai da vista.
+  const go = (to: string) => page.evaluate((h) => { location.hash = h }, to); await go('ajustes'); await expect.poll(bars).toEqual({ top: '#1c4f43', bottom: '#06080b', light: false })
+  await page.setViewportSize({ width: 390, height: 230 }); await go('inicio'); await expect(page.locator('.strip')).toBeVisible(); await page.waitForTimeout(200); expect((await bars()).bottom).toBe('#06080b')
+  await page.evaluate(() => scrollTo(0, 400)); await expect.poll(async () => (await bars()).bottom).toBe('#121518'); await page.evaluate(() => scrollTo(0, 0)); await expect.poll(async () => (await bars()).bottom).toBe('#06080b')
 })
 test('Android: avisa da versão nova uma vez por dia, e só se a pessoa deixar', async ({ page }) => {
   const asked = () => page.evaluate(() => (window as any).calls.filter((c: any) => c[0] === 'http').length)

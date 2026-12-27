@@ -34,18 +34,24 @@ function screen(r: string) {
 const docked = (r: string) => r.startsWith('ar-') || r.startsWith('marca-')
 const daylight = matchMedia('(prefers-color-scheme: light)'), outside = signal(0)
 daylight.addEventListener('change', () => outside.value++)
-/** No Android, as barras do sistema continuam as cores da página: o brilho em cima, a peça de baixo no rodapé. */
+/** No Android, as barras do sistema continuam as cores da página: o brilho em cima e, embaixo, o que estiver encostado no rodapé. */
+let painted = ''
 function paintBars(r: string, light: boolean) {
-  const box = document.querySelector('.control'), css = getComputedStyle(box ?? document.documentElement), photo = box?.classList.contains('bg-photo'), top = photo ? '#0a0f0e' : css.getPropertyValue('--g').trim(), bottom = css.getPropertyValue(docked(r) ? '--card' : '--bg').trim()
+  const box = document.querySelector('.control'), css = getComputedStyle(box ?? document.documentElement), photo = box?.classList.contains('bg-photo'), top = photo ? '#0a0f0e' : css.getPropertyValue('--g').trim(), bottom = css.getPropertyValue(docked(r) || document.elementFromPoint(1, innerHeight - 2)?.closest('.panel') ? '--card' : '--bg').trim()
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', top)
-  if (hasAndroid()) void native('ui.bars', { top, bottom, light: light && !photo }).catch(() => {})
+  const bars = { top, bottom, light: light && !photo }, key = JSON.stringify(bars)
+  if (hasAndroid() && key !== painted) { painted = key; void native('ui.bars', bars).catch(() => {}) }
 }
 function Shell() {
   const r = route.value, t = settings.value.theme; void outside.value; void rev.value
   const light = t === 'light' || (t === 'system' && (document.documentElement.dataset.theme ?? (daylight.matches ? 'light' : 'dark')) === 'light')
   useLayoutEffect(() => { document.documentElement.classList.toggle('t-light', light) }, [light])
   const mode = r.startsWith('ar-') && !booting.value ? JSON.stringify([app.devices.live(r.slice(3))?.state.power, app.devices.live(r.slice(3))?.state.mode]) : ''
-  useEffect(() => paintBars(r, light), [r, light, mode, booting.value])
+  useEffect(() => {
+    let frame = 0; const paint = () => paintBars(r, light), scroll = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(paint) }
+    paint(); addEventListener('scroll', scroll, { passive: true })
+    return () => { cancelAnimationFrame(frame); removeEventListener('scroll', scroll) }
+  }, [r, light, mode, booting.value, rev.value])
   if (booting.value) return <p class="boot">{booting.value === 'Abrindo' ? 'Abrindo o Smart AC Universal' : booting.value}{booting.value !== 'Abrindo' && <button class="btn" onClick={() => location.reload()}>Tentar de novo</button>}</p>
   return <>
     <nav class={`tabs ${docked(r) ? 'away' : ''}`} aria-label="Principal">{TABS.map(([id, text, icon]) => <a href={`#${id}`} aria-current={(TAB_OF[r] ?? 'inicio') === id ? 'page' : undefined}><Icon n={icon} /><span>{text}</span></a>)}</nav>

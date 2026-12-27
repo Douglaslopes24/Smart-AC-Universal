@@ -10,6 +10,8 @@ Precisa de Android 7 ou mais novo, com o Android System WebView atualizado.
 
 **Atualizar**: o aplicativo consulta o GitHub uma vez por dia e avisa na tela inicial. Baixe e instale por cima; aparelhos e ajustes continuam. Quem prefere não consultar desliga em **Ajustes**, **Avisar quando sair versão nova**.
 
+Se o Android disser que o aplicativo **não foi instalado** ou que há **conflito de pacote**, há no celular um APK de teste, com outra assinatura. Exporte uma cópia em **Ajustes**, **Cópia de segurança**, desinstale e instale de novo.
+
 ### Se o Android barrar
 
 Desde 30 de setembro de 2026, no Brasil, o Google exige que quem publica aplicativos se registre. Segundo a [página do Google](https://developer.android.com/developer-verification/guides/faq?hl=pt-br), por enquanto a regra vale para as lojas participantes, e um APK baixado direto ainda não é afetado. Em 2027 ela deve valer para todos. Este projeto ainda não está registrado.

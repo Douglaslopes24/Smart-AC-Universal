@@ -40,7 +40,11 @@ try {
   adb('install', '-r', process.argv[2]); adb('logcat', '-c'); sh('am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
   let p = await attach()
   ok('abre no modo real, sem faixa de casa virtual', await p.run(`!document.querySelector('.simbar') && document.querySelectorAll('.tiles .tile').length === 12`))
-  await until('barras na cor da página', () => near(pixel(3, 3), '#1c4f43') && near(pixel(3, -3), '#06080b')).catch((e) => { throw new Error(`${e.message}: ${pixel(3, 3)} e ${pixel(3, -3)}`) }); ok('barras do sistema seguem a cor da página', true)
+  // No início o painel das marcas encosta no rodapé; em Ajustes, o fundo da página.
+  for (const [page, foot] of [['inicio', '#121518'], ['ajustes', '#06080b'], ['inicio', '#121518']]) {
+    await p.run(`location.hash = '${page}'`); await until(`barras na cor da página ${page}`, () => near(pixel(3, 3), '#1c4f43') && near(pixel(3, -3), foot)).catch((e) => { throw new Error(`${e.message}: ${pixel(3, 3)} e ${pixel(3, -3)}`) })
+  }
+  ok('barras do sistema seguem a cor da página', true)
   for (const night of ['no', 'yes']) { sh('cmd', 'uimode', 'night', night); await until(`tema do sistema ${night}`, () => p.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${night === 'yes'}`)) }
   ok('tema automático acompanha o claro e o escuro do sistema', true)
   shot('1-inicio')
