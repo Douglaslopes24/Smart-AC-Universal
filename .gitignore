@@ -1,0 +1,12 @@
+node_modules
+dist
+.obj
+.lib
+*.apk
+*.aab
+.gradle
+build/
+local.properties
+*.keystore
+*.jks
+test-results
