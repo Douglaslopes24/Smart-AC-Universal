@@ -16,17 +16,19 @@ export function createEmitter(cfg: EmitterConfig, p: Platform, secret: string | 
 }
 
 registerEmitter('phone', (_c, p) => {
-  const need = async (freq?: number) => {
+  const need = async (freq = 0) => {
     const i = await p.ir?.info()
     if (!p.ir || !i?.available) throw new CommError('unsupported', 'Este celular não tem emissor infravermelho. Use um Broadlink ou ESP32.')
-    if (freq && i.ranges.length && !i.ranges.some(([a, b]) => freq >= a && freq <= b)) throw new CommError('unsupported', `O emissor do celular não alcança ${freq} Hz`)
-    return p.ir
+    // Alguns celulares só aceitam frequências fixas. O receptor do ar tolera um desvio pequeno, então vale a mais próxima.
+    const near = i.ranges.map(([a, b]) => Math.min(b, Math.max(a, freq))).sort((a, b) => Math.abs(a - freq) - Math.abs(b - freq))[0] ?? freq
+    if (freq && Math.abs(near - freq) > 2500) throw new CommError('unsupported', `O emissor do celular não alcança ${freq} Hz`)
+    return { ir: p.ir, frequency: near }
   }
   return {
     async send(s) {
-      const ir = await need(s.frequency)
+      const { ir, frequency } = await need(s.frequency)
       if (signalDuration(s) > 2_000_000) throw new CommError('unsupported', 'Sinal longo demais para o emissor do celular')
-      await ir.transmit(s)
+      await ir.transmit({ ...s, frequency })
     },
     async test() { await need(); return 'Emissor infravermelho presente' },
   }

@@ -20,12 +20,10 @@ const shell = (opt: { ir: boolean }) => {
 }
 const calls = (p: any, m: string) => p.evaluate((m: string) => (window as any).calls.filter((c: any) => c[0] === m).map((c: any) => c[1]), m)
 
-test('Android: cadastra o infravermelho do celular, emite, agenda e atende o alarme sem tela', async ({ page }) => {
+test('Android: acha sozinho o infravermelho do celular, emite, agenda e atende o alarme sem tela', async ({ page }) => {
   await page.addInitScript(shell, { ir: true }); await page.goto('/')
   await expect(page.locator('.simbar')).toHaveCount(0)
-  await page.evaluate(() => { location.hash = 'emissores' }); await page.getByRole('button', { name: 'Adicionar' }).first().click()
-  await page.locator('#em-tipo').selectOption('phone'); await page.getByRole('button', { name: 'Testar e salvar' }).click()
-  await expect(page.locator('dialog')).toHaveCount(0)
+  await page.evaluate(() => { location.hash = 'emissores' }); await expect(page.locator('.list').first()).toContainText('Este celular'); await expect(page.locator('.phone')).toContainText('tem infravermelho')
   await page.evaluate(() => { location.hash = 'modelo' }); await page.getByLabel('Procurar').fill('AKB73757604'); await page.locator('.list .row').first().click()
   await page.getByRole('button', { name: 'Continuar' }).click(); await page.getByRole('button', { name: 'Salvar aparelho' }).click()
   await page.locator('.remote').getByRole('button', { name: 'Ligar', exact: true }).click(); await expect(page.locator('.conf b')).toHaveText('Estimado')
@@ -42,5 +40,5 @@ test('Android: cadastra o infravermelho do celular, emite, agenda e atende o ala
 })
 test('Android sem infravermelho: avisa e não oferece emitir pelo celular', async ({ page }) => {
   await page.addInitScript(shell, { ir: false }); await page.goto('/#emissores'); await page.getByRole('button', { name: 'Adicionar' }).first().click()
-  await expect(page.locator('#em-tipo option[value=phone]')).toHaveAttribute('disabled'); await expect(page.locator('#em-tipo')).toContainText('este não tem')
+  await expect(page.locator('#em-tipo option[value=phone]')).toHaveAttribute('disabled'); await expect(page.locator('#em-tipo')).toContainText('este não tem'); await expect(page.locator('.phone')).toContainText('não tem infravermelho')
 })

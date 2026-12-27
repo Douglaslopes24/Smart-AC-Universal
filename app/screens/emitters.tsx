@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { helloPacket, parseHello } from '../../core/emitters/broadlink.ts'
 import type { EmitterConfig, EmitterType } from '../../core/emitters/types.ts'
 import { udpRequest } from '../../core/util/udp.ts'
-import { app, attempt, rev, toast } from '../app.ts'
+import { app, attempt, phoneIr, rev, toast } from '../app.ts'
 import { Icon } from '../ui/icons.tsx'
 import { Field, Go, Page, Sheet, Sure } from '../ui/kit.tsx'
 
@@ -12,8 +12,7 @@ const noLan = () => !app.platform.udp && !app.platform.http
 /** Cadastra um emissor digitando o endereço. */
 export function EmitterForm({ onDone, preset }: { onDone: (e: EmitterConfig) => void; preset?: Partial<EmitterConfig> }) {
   const [type, setType] = useState<EmitterType>(preset?.type ?? 'broadlink'), [host, setHost] = useState(preset?.host ?? ''), [name, setName] = useState(preset?.name ?? ''), [pass, setPass] = useState(''), [busy, set] = useState(false)
-  const [phone, setPhone] = useState(false)
-  useEffect(() => { void app.platform.ir?.info().then((i) => setPhone(i.available)) }, [])
+  const phone = phoneIr.value
   const save = async (e: Event) => {
     e.preventDefault(); set(true)
     await attempt(async () => {
@@ -49,6 +48,7 @@ export function Emitters() {
   return (
     <Page title="Emissores" back="ajustes" action={<button type="button" class="btn" onClick={() => setAdd(true)}><Icon n="plus" size={20} />Adicionar</button>}>
       <p class="lead">O emissor é quem fala com o ar por infravermelho. {noLan() ? 'O navegador não alcança emissores da rede; use o aplicativo Android.' : 'Ele precisa ter visão direta do aparelho.'}</p>
+      <PhoneNote />
       {list.length === 0 && <div class="empty"><Icon n="ir" size={40} /><p>Nenhum emissor cadastrado.</p></div>}
       <div class="list">{list.map((e) => { const used = app.devices.list().filter((d) => d.link.type === 'ir' && d.link.emitterId === e.id); return (
         <div class="row" key={e.id}><Icon n={e.type === 'esp32-ble' ? 'bluetooth' : 'ir'} /><div class="row-t"><b>{e.name}</b><small>{e.model ?? TYPE_NAME[e.type]}{e.host ? `, ${e.host}` : ''}. {used.length ? `Usado por ${used.map((d) => d.name).join(', ')}` : 'Sem aparelhos'}</small></div>
@@ -58,12 +58,17 @@ export function Emitters() {
     </Page>
   )
 }
+/** Diz, sem rodeio, se este celular serve de controle por infravermelho. */
+export function PhoneNote() {
+  if (app.platform.kind === 'web' || phoneIr.value === null) return null
+  return <p class="phone"><Icon n={phoneIr.value ? 'confirmed' : 'question'} size={20} />{phoneIr.value ? 'Este celular tem infravermelho: controla o ar sem acessório. Aponte o topo dele para o aparelho.' : 'Este celular não tem infravermelho. Use um emissor Broadlink, ESP32 ou Tasmota.'}</p>
+}
 /** Escolha de emissor nos passos de cadastro. */
 export function PickEmitter({ value, onChange, learn }: { value: string; onChange: (id: string) => void; learn?: boolean }) {
   void rev.value
   const [add, setAdd] = useState(false), list = [...app.devices.emitters.values()].filter((e) => !learn || e.canLearn)
   return <>
-    <div class="list" role="radiogroup" aria-label="Emissor">{list.map((e) => <button type="button" role="radio" aria-checked={e.id === value} class="row go" onClick={() => onChange(e.id)}><Icon n={e.type === 'esp32-ble' ? 'bluetooth' : 'ir'} /><span class="row-t"><b>{e.name}</b><small>{e.model ?? TYPE_NAME[e.type]}</small></span><i class="radio" /></button>)}</div>
+    <div class="list" role="radiogroup" aria-label="Emissor">{list.map((e) => <button type="button" role="radio" aria-checked={e.id === value} class="row go" onClick={() => onChange(e.id)}><Icon n={e.type === 'esp32-ble' ? 'bluetooth' : 'ir'} /><span class="row-t"><b>{e.name}</b><small>{e.type === 'phone' ? 'Aponte o topo do celular para o ar' : e.model ?? TYPE_NAME[e.type]}</small></span><i class="radio" /></button>)}</div>
     {!list.length && <p>{learn ? 'Nenhum emissor cadastrado consegue captar sinais. O celular só emite; use um Broadlink ou a ponte ESP32.' : 'Nenhum emissor cadastrado ainda.'}</p>}
     <div class="chips"><button type="button" class="btn quiet" onClick={() => setAdd(true)}><Icon n="plus" size={20} />Cadastrar pelo endereço</button><a class="btn quiet" href="#buscar"><Icon n="search" size={20} />Procurar na rede</a></div>
     {add && <Sheet title="Novo emissor" onClose={() => setAdd(false)}><EmitterForm onDone={(e) => { setAdd(false); onChange(e.id) }} /></Sheet>}

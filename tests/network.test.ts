@@ -80,6 +80,13 @@ describe('celular', () => {
     house.setFault('phoneHasIr', true)
     await expect(e.send(sig)).resolves.toBeUndefined()
   })
+  it('usa a frequência mais próxima quando o celular só tem algumas fixas', async () => {
+    const { house, ir } = await app(), sent: number[] = [], sig = ir.encode('COOLIX', DEFAULT_STATE)
+    const phone = (ranges: [number, number][]) => createEmitter({ id: 'p', type: 'phone', name: 'Celular', canLearn: false }, { ...house.platform, ir: { info: async () => ({ available: true, ranges }), transmit: async (s) => { sent.push(s.frequency) } } }, null)
+    await phone([[36000, 36000], [38400, 38400], [56000, 56000]]).send({ ...sig, frequency: 38000 })
+    expect(sent).toEqual([38400])
+    await expect(phone([[56000, 56000]]).send({ ...sig, frequency: 38000 })).rejects.toThrow('não alcança')
+  })
 })
 
 describe('Daikin', () => {

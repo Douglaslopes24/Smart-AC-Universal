@@ -81,6 +81,7 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
     }
     await devices.load()
     if (mode === 'sim' && !(await store.get('settings', 'seeded'))) await seed()
+    await findPhoneIr()
     await automations.load()
     house?.start()
     if (settings.value.haUrl && (await platform.secrets.get('ha:token'))) void connectHa(settings.value.haUrl)
@@ -89,6 +90,16 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
     booting.value = null
     return app
   } catch (e: any) { booting.value = `Erro: ${e.message}`; throw e }
+}
+
+/** Tem infravermelho no próprio celular? null enquanto não se sabe. */
+export const phoneIr = signal<boolean | null>(null)
+/** Se o celular emite, ele já entra na lista de emissores. Só uma vez: quem remover não o vê voltar. */
+export async function findPhoneIr() {
+  phoneIr.value = (await app.platform.ir?.info().catch(() => null))?.available ?? false
+  if (!phoneIr.value || (await app.store.get('settings', 'phoneIr')) || [...app.devices.emitters.values()].some((e) => e.type === 'phone')) return
+  await app.store.put('settings', 'phoneIr', true)
+  await app.devices.saveEmitter({ type: 'phone', name: 'Este celular', canLearn: false })
 }
 
 export async function saveSettings(p: Partial<Settings>) { settings.value = { ...settings.value, ...p }; await app.store.put('settings', 'app', settings.value) }

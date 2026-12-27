@@ -12,7 +12,9 @@
 | Tem o controle original e um emissor que capta sinais | **Aprender o controle original** |
 | O ar já está no Home Assistant | **Trazer do Home Assistant** |
 
-Para infravermelho é preciso um **emissor**. A maioria dos celulares não tem um; o aplicativo pergunta ao aparelho e só oferece essa opção quando ela existe. Broadlink, ponte ESP32 ou Tasmota fazem o mesmo papel, desde que tenham visão direta do ar.
+Para infravermelho é preciso um **emissor**. Se o seu celular tiver infravermelho, ele entra sozinho na lista como **Este celular**: escolha a marca e o modelo, aponte o topo do celular para o ar e use, sem acessório. A maioria dos celulares não tem; o aplicativo pergunta ao Android e avisa. Nesse caso, Broadlink, ponte ESP32 ou Tasmota fazem o mesmo papel, desde que tenham visão direta do ar.
+
+O celular só emite, não capta: para aprender um controle é preciso Broadlink ou ESP32.
 
 ## Entender o estado
 

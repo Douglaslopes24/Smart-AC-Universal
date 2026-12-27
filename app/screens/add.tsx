@@ -15,12 +15,13 @@ import { GREE_CAPS } from '../../core/wifi/gree.ts'
 import { app, attempt, connectHa, forgetHa, haStatus, rev, saveSettings, settings, toast } from '../app.ts'
 import { Icon } from '../ui/icons.tsx'
 import { Field, Go, Page, Sheet, Sure } from '../ui/kit.tsx'
-import { EmitterForm, PickEmitter } from './emitters.tsx'
+import { EmitterForm, PhoneNote, PickEmitter } from './emitters.tsx'
 import { NAMES } from '../ui/remote.tsx'
 
 export function AddMenu() {
   return (
     <Page title="Adicionar aparelho" back="inicio">
+      <PhoneNote />
       <div class="list big">
         <Go icon="search" title="Procurar na rede" note="Aparelhos Wi-Fi, emissores Broadlink e ESP32, Home Assistant" href="#buscar" />
         <Go icon="remote" title="Escolher marca e modelo" note={`${app.catalog.models.length} modelos de ${app.catalog.brands().length} marcas, por infravermelho`} href="#modelo" />

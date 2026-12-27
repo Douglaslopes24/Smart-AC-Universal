@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.util.Base64
+import android.util.Log
 import org.json.JSONObject
 import java.net.ConnectException
 import java.net.DatagramPacket
@@ -52,7 +53,7 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
 
     fun open(a: JSONObject): JSONObject {
         val socket = DatagramSocket(null).apply { reuseAddress = true; broadcast = a.optBoolean("broadcast"); bind(InetSocketAddress(a.optInt("port", 0))) }
-        runCatching { home()?.bindSocket(socket) }
+        runCatching { home()?.takeIf { it != connectivity.activeNetwork }?.bindSocket(socket) }
         val id = next.getAndIncrement()
         sockets[id] = socket
         runCatching { multicast.acquire() }
@@ -84,20 +85,34 @@ class Net(private val context: Context, private val emit: (String, JSONObject) -
         val url = URL(a.getString("url"))
         val address = try { InetAddress.getByName(url.host) } catch (e: Exception) { throw explain(e, url.host) }
         requireSafe(url, address)
-        val network = if (isPrivate(address) && !address.isLoopbackAddress) home() else null
-        val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+        // Endereço da casa: primeiro pelo Wi-Fi, mesmo que o celular prefira os dados móveis. Se não abrir, pela rota
+        // padrão, que é o caminho de quem está fora e usa uma VPN.
+        val wifi = if (isPrivate(address) && !address.isLoopbackAddress) home()?.takeIf { it != connectivity.activeNetwork } else null
+        val c = try { connect(wifi, url, a) } catch (e: Exception) {
+            Log.w("SmartAC", "Conexão falhou${if (wifi != null) " pelo Wi-Fi" else ""}: ${e.javaClass.simpleName} ${e.message}")
+            if (wifi == null) throw explain(e, url.host)
+            try { connect(null, url, a) } catch (e2: Exception) { throw explain(e2, url.host) }
+        }
         try {
-            val timeout = a.optInt("timeoutMs", 8000)
-            c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
-            // Redirecionar poderia levar um cabeçalho com senha para outro endereço.
-            c.instanceFollowRedirects = false
-            a.optJSONObject("headers")?.let { h -> h.keys().forEach { c.setRequestProperty(it, h.getString(it)) } }
-            c.requestMethod = a.optString("method", "GET")
-            if (a.has("body")) { c.doOutput = true; c.outputStream.use { it.write(a.getString("body").toByteArray()) } }
+            if (a.has("body")) c.outputStream.use { it.write(a.getString("body").toByteArray()) }
             val status = c.responseCode
             val body = (if (status >= 400) c.errorStream else c.inputStream)?.use { readLimited(it) } ?: ""
             return JSONObject().put("status", status).put("body", body)
         } catch (e: BridgeError) { throw e } catch (e: Exception) { throw explain(e, url.host) } finally { c.disconnect() }
+    }
+
+    /** Só abre a conexão; nada do pedido é enviado aqui, então repetir por outro caminho não duplica comandos. */
+    private fun connect(network: Network?, url: URL, a: JSONObject): HttpURLConnection {
+        val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+        val timeout = a.optInt("timeoutMs", 8000)
+        c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
+        // Redirecionar poderia levar um cabeçalho com senha para outro endereço.
+        c.instanceFollowRedirects = false
+        a.optJSONObject("headers")?.let { h -> h.keys().forEach { c.setRequestProperty(it, h.getString(it)) } }
+        c.requestMethod = a.optString("method", "GET")
+        c.doOutput = a.has("body")
+        try { c.connect() } catch (e: Exception) { c.disconnect(); throw e }
+        return c
     }
 
     companion object {

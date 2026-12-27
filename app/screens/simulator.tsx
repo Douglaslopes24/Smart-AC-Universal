@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { DEFAULT_STATE } from '../../core/state/types.ts'
 import { fmtTemp, MODE_NAME } from '../../core/state/describe.ts'
 import type { VirtualUnit } from '../../core/sim/unit.ts'
-import { app, attempt, houseRev, resetSim, rev, toast } from '../app.ts'
+import { app, attempt, findPhoneIr, houseRev, resetSim, rev, toast } from '../app.ts'
 import { AcUnit } from '../ui/unit.tsx'
 import { Page, Row, Sure, Switch } from '../ui/kit.tsx'
 
@@ -34,7 +34,7 @@ export function Simulator() {
         <Row icon="ir" title="Algo na frente do emissor" note="O sinal sai, mas ninguém recebe. O aplicativo não tem como saber."><Switch label="Bloquear infravermelho" on={h.faults.irBlocked} onChange={(v) => h.setFault('irBlocked', v)} /></Row>
         <Row icon="wifi" title="Wi-Fi fora do ar" note="Emissores, Daikin, Gree e Home Assistant somem"><Switch label="Derrubar Wi-Fi" on={h.faults.wifiDown} onChange={(v) => h.setFault('wifiDown', v)} /></Row>
         <Row icon="hub" title="Home Assistant fora do ar" note="Cai e reconecta sozinho quando voltar"><Switch label="Derrubar Home Assistant" on={h.faults.haDown} onChange={(v) => h.setFault('haDown', v)} /></Row>
-        <Row icon="remote" title="Este celular tem infravermelho" note="A maioria não tem"><Switch label="Celular com infravermelho" on={h.faults.phoneHasIr} onChange={(v) => h.setFault('phoneHasIr', v)} /></Row></div>
+        <Row icon="remote" title="Este celular tem infravermelho" note="A maioria não tem"><Switch label="Celular com infravermelho" on={h.faults.phoneHasIr} onChange={(v) => attempt(async () => { h.setFault('phoneHasIr', v); await findPhoneIr(); if (v) toast('"Este celular" entrou na lista de emissores') })} /></Row></div>
       <h2>Último sinal infravermelho</h2>
       {s ? <div class="sig"><Wave pulses={s.signal.pulses} /><p><b>{s.from}</b> emitiu {s.pulses} pulsos. {s.heardBy.length ? `Recebido por ${s.heardBy.join(', ')}.` : 'Nenhum aparelho recebeu.'} {(() => { const d = app.ir.decode(s.signal); return d ? `Protocolo ${d.protocol}, ${d.bits} bits.` : 'Sinal gravado, sem protocolo conhecido.' })()}</p></div> : <p class="dim">Mande um comando por infravermelho para ver a forma dele.</p>}
       <div class="acts"><Sure ask="Apagar tudo e recomeçar?" onYes={() => attempt(async () => { await resetSim(); toast('Casa virtual reiniciada') })}>Recomeçar a casa virtual</Sure></div>

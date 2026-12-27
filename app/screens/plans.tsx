@@ -29,6 +29,7 @@ const local = (t: number) => { const d = new Date(t); return new Date(t - d.getT
 function Editor({ a, close }: { a: Partial<Automation>; close: () => void }) {
   const devs = app.devices.list(), [dev, setDev] = useState(a.deviceId ?? devs[0].id), [kind, setKind] = useState<Trigger['type']>(a.trigger?.type ?? 'weekly'), [time, setTime] = useState(a.trigger?.type === 'weekly' ? a.trigger.time : '22:30'), [days, setDays] = useState(a.trigger?.type === 'weekly' ? a.trigger.days : [1, 2, 3, 4, 5]), [at, setAt] = useState(local(a.trigger?.type === 'once' ? a.trigger.at : Date.now() + 3600000))
   const [act, setAct] = useState<Partial<AcState>>(a.action ?? { power: false }), d = app.devices.devices.get(dev) ?? devs[0], kindOf = act.power === false ? 'off' : act.power ? 'on' : 'set', [name, setName] = useState(a.name ?? '')
+  const byPhone = d.link.type === 'ir' && app.devices.emitters.get(d.link.emitterId)?.type === 'phone'
   const save = (e: Event) => { e.preventDefault(); void attempt(async () => {
     const trigger: Trigger = kind === 'once' ? { type: 'once', at: new Date(at).getTime() } : { type: 'weekly', days, time }
     if (kindOf === 'set' && Object.keys(act).length === 0) throw new Error('Escolha o que mudar')
@@ -50,6 +51,7 @@ function Editor({ a, close }: { a: Partial<Automation>; close: () => void }) {
         <div class="seg"><button type="button" aria-pressed={kind === 'weekly'} onClick={() => setKind('weekly')}>Toda semana</button><button type="button" aria-pressed={kind === 'once'} onClick={() => setKind('once')}>Uma vez</button></div>
         {kind === 'weekly' ? <><Field label="Horário"><input id="au-hora" type="time" required value={time} onInput={(e) => setTime(e.currentTarget.value)} /></Field><div class="days" role="group" aria-label="Dias da semana">{DAYS.map((x, i) => <button type="button" aria-label={DAY_NAME[i]} aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((y) => y !== i) : [...days, i])}>{x}</button>)}</div></>
           : <Field label="Data e horário"><input id="au-data" type="datetime-local" required value={at} onInput={(e) => setAt(e.currentTarget.value)} /></Field>}
+        {byPhone && <p class="dim">Este ar usa o infravermelho do celular: no horário, o celular precisa estar perto e apontado para ele.</p>}
         <Field label="Nome, se quiser"><input id="au-nome" maxLength={50} placeholder={patchText(act)} value={name} onInput={(e) => setName(e.currentTarget.value)} /></Field>
         <div class="acts">{a.id && <Sure ask="Apagar?" class="btn quiet" onYes={() => attempt(async () => { await app.automations.remove(a.id!); close() })}>Apagar</Sure>}{a.id && <button type="button" class="btn quiet" onClick={() => attempt(async () => { toast(`Teste: ${await app.automations.test(a.id!)}`) })}>Executar agora</button>}<button class="btn">Salvar</button></div>
       </form>

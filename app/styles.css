@@ -43,6 +43,7 @@ button:disabled{cursor:default;opacity:.45}
 .row-t.link{border:0;background:none;text-align:left;padding:0}.row .btn{padding:8px 14px;font-size:15px}.row.go:hover{background:var(--sunk)}
 @media(max-width:559px){.row.wrap{flex-wrap:wrap}.row.wrap .row-t{flex:1 1 60%}.row.wrap .btn.quiet{margin-left:38px}}
 .list.big .row{min-height:84px}.list.tight .row{min-height:54px;padding-block:4px;gap:6px}.list.tight .row-t{padding-left:8px}.offed .row-t,.offed>.icon{opacity:.45}
+.phone{display:flex;gap:10px;align-items:flex-start;font-weight:600;max-width:64ch}.phone .icon{margin-top:2px}
 .radio{width:22px;height:22px;border:2px solid var(--dim);border-radius:50%}[aria-checked=true]>.radio{border:7px solid var(--ink)}
 .tag{font-size:14px;color:var(--dim);text-align:right;max-width:9em}
 .field{display:grid;gap:6px;margin:14px 0}.field>span{font-weight:650}.field small{color:var(--dim)}
