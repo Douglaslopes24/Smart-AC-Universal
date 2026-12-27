@@ -169,6 +169,9 @@ export class DeviceManager {
     return s.driver
   }
 
+  /** Chamado quando um comando falha em todos os canais do aparelho. */
+  onFailure: (dev: Device, command: string, error: string) => void = () => {}
+
   // ---------- Leitura contínua ----------
   startWatching() { for (const id of this.devices.keys()) this.attach(id) }
   stopWatching() { for (const id of this.devices.keys()) this.detach(id) }
@@ -285,6 +288,7 @@ export class DeviceManager {
       if (feedback) s.sentConfidence = 'unknown'
       s.live = { state: newer ? s.live.state : before, confidence: s.sentConfidence, pending: newer, comm: feedback ? 'offline' : s.live.comm, updatedAt: s.live.updatedAt, lastCommand: s.live.lastCommand, error: why }
       this.emit(id)
+      this.onFailure(dev, text, why)
       await log('failed', info, 'none', before, why)
     }
   }

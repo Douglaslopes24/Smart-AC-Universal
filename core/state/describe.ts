@@ -1,5 +1,6 @@
 import type { AcState, Fan, Feature, Mode, SwingH, SwingV } from './types.ts'
 export const MODE_NAME: Record<Mode, string> = { auto: 'Automático', cool: 'Resfriar', heat: 'Aquecer', dry: 'Desumidificar', fan: 'Ventilar' }
+export const MODE_SHORT: Record<Mode, string> = { auto: 'Auto', cool: 'Resfriar', heat: 'Aquecer', dry: 'Secar', fan: 'Ventilar' }
 export const FAN_NAME: Record<Fan, string> = { auto: 'Automática', min: 'Mínima', low: 'Baixa', medium: 'Média', mediumHigh: 'Média-alta', high: 'Alta', max: 'Máxima' }
 export const SWING_V_NAME: Record<SwingV, string> = { off: 'Parada', auto: 'Oscilando', highest: 'Topo', high: 'Alta', upperMiddle: 'Meio-alta', middle: 'Meio', low: 'Baixa', lowest: 'Fundo' }
 export const SWING_H_NAME: Record<SwingH, string> = { off: 'Parada', auto: 'Oscilando', leftMax: 'Toda à esquerda', left: 'Esquerda', middle: 'Centro', right: 'Direita', rightMax: 'Toda à direita', wide: 'Aberta' }

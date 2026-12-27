@@ -19,4 +19,6 @@ emcc "$obj"/*.o -Os -o "$here/../../core/ir/wasm/irengine.mjs" \
   -s FILESYSTEM=0 -s ALLOW_MEMORY_GROWTH=1 -s USE_ES6_IMPORT_META=0 \
   -s EXPORTED_FUNCTIONS=_malloc,_free \
   -s EXPORTED_RUNTIME_METHODS=UTF8ToString,HEAP32,HEAPU32,HEAPU16
+# O WASM já vem embutido: decodifica direto, sem fetch de data:, que políticas de segurança bloqueiam.
+sed -i 's/if(!wasmBinary&&(ENVIRONMENT_IS_WEB||ENVIRONMENT_IS_WORKER)){if(typeof fetch=="function")/if(!wasmBinary\&\&!isDataURI(wasmBinaryFile)\&\&(ENVIRONMENT_IS_WEB||ENVIRONMENT_IS_WORKER)){if(typeof fetch=="function")/' "$here/../../core/ir/wasm/irengine.mjs"
 ls -la "$here/../../core/ir/wasm/"

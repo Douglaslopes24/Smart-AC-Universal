@@ -71,8 +71,13 @@ export async function boot(mode: 'sim' | 'real' = savedMode()): Promise<App> {
     app = { mode, store, platform, catalog, ir, devices, automations, house, layouts: new Map([...(drawings.default as any[]), ...(catalog.layouts as any[])].map((l) => [l.id, l])) }
     let queued = false
     const bump = () => { if (!queued) { queued = true; queueMicrotask(() => { queued = false; rev.value++ }) } }
+    devices.onFailure = (d, command, error) => toast(`${d.name} não recebeu "${command}". ${error}`, 'error', { label: 'Abrir', run: () => { location.hash = `ar-${d.id}` } })
     devices.onChange(bump); devices.history.onChange(() => historyRev.value++); automations.onChange(() => autoRev.value++)
-    house?.onChange(() => houseRev.value++)
+    if (house) {
+      house.restore(await store.get('settings', 'house'))
+      let t: any
+      house.onChange(() => { houseRev.value++; clearTimeout(t); t = setTimeout(() => void store.put('settings', 'house', house!.snapshot()), 600) })
+    }
     await devices.load()
     if (mode === 'sim' && !(await store.get('settings', 'seeded'))) await seed()
     await automations.load()
@@ -91,12 +96,14 @@ export async function forgetHa() { app.devices.disconnectHomeAssistant(); haStat
 
 /** Primeira visita à casa virtual: quatro aparelhos prontos e três para a pessoa descobrir. */
 async function seed() {
-  const { devices: m, catalog, platform } = app
+  const { devices: m, catalog, platform } = app, h0 = app.house!
+  h0.original('daikin', { power: true, mode: 'cool', temp: 22, fan: 'low' }); h0.original('mitsubishi', { power: true, mode: 'dry', temp: 24 })
   const rm = await m.saveEmitter({ type: 'broadlink', name: 'RM da sala', host: '192.168.50.31', mac: '24dfa7b10031', devType: 0x649b, model: 'RM4 pro', canLearn: true })
   const esp = await m.saveEmitter({ type: 'esp32', name: 'Ponte do quarto', host: '192.168.50.32', canLearn: true }, SIM_BRIDGE_PASSWORD)
   for (const [id, name, room, emitterId, layout] of [[SIM_MODELS.samsung, 'Ar da sala', 'Sala', rm.id, 'samsung'], [SIM_MODELS.lg, 'Ar do quarto', 'Quarto', esp.id, 'lg']] as const) {
     const x = catalog.get(id)!
-    await m.addDevice({ name, room, brand: x.brand, model: x.name, modelId: x.id, layout, caps: await catalog.capabilities(x.control, x.caps), link: { type: 'ir', control: x.control, emitterId } })
+    const d = await m.addDevice({ name, room, brand: x.brand, model: x.name, modelId: x.id, layout, caps: await catalog.capabilities(x.control, x.caps), link: { type: 'ir', control: x.control, emitterId } })
+    if (layout === 'samsung') await m.commandNow(d.id, { power: true, mode: 'cool', temp: 23, swingV: 'auto' })
   }
   await m.addDevice({ name: 'Ar da suíte', room: 'Suíte', brand: 'Daikin', model: 'BRP069B41', layout: 'daikin', caps: DAIKIN_CAPS, link: { type: 'daikin', host: '192.168.50.41' } })
   await platform.secrets.set('ha:token', SIM_HA_TOKEN)

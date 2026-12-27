@@ -24,6 +24,8 @@ export function Control({ id }: { id: string }) {
 }
 function Inner({ d, sheet, open }: { d: Device; sheet: 'state' | 'timer' | 'follow' | null; open: (s: 'state' | 'timer' | 'follow' | null) => void }) {
   const live = app.devices.live(d.id), s = live.state, l = layoutOf(d), k = CONF[live.confidence], t = nextTimer(d.id), photo = useBackground(d)
+  // Ao abrir a tela, lê o estado de agora em vez de esperar a próxima leitura periódica.
+  useEffect(() => { if (d.link.type !== 'ir') void app.devices.refresh(d.id) }, [d.id])
   const special = { timer: () => open('timer'), followMe: () => (s.followMe ? send(d, { followMe: false }) : open('follow')) }
   const timer = t ? new Date(t.next!).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null
   const flags = FEATURES.filter((f) => s[f] && d.caps.features.includes(f) && f !== 'light' && f !== 'beep')

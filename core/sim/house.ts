@@ -89,6 +89,9 @@ export class VirtualHouse {
 
   onChange(cb: () => void) { this.subs.add(cb); return () => void this.subs.delete(cb) }
   changed() { for (const s of this.subs) s() }
+  /** Guarda e devolve o estado físico, para a casa continuar como estava. */
+  snapshot() { return Object.fromEntries(this.units.map((u) => [u.spec.id, u.state])) }
+  restore(s: Record<string, AcState> | undefined) { for (const u of this.units) if (s?.[u.spec.id]) u.state = { ...u.state, ...s[u.spec.id] } }
   start() { this.timer ??= setInterval(() => { for (const u of this.units) u.tick(this.outside, 1) }, 1000) }
   stop() { clearInterval(this.timer); this.timer = undefined }
   setFault(k: keyof VirtualHouse['faults'], v: boolean) { this.faults[k] = v; if (v && (k === 'haDown' || k === 'wifiDown')) this.lan.dropSockets(); this.changed() }

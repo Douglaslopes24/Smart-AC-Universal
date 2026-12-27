@@ -10,3 +10,5 @@ local.properties
 *.keystore
 *.jks
 test-results
+test-results
+playwright-report

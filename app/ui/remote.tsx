@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { arrange, type ButtonKey, type Cell, type RemoteLayout } from '../../core/catalog/layout.ts'
 import type { Device, LiveState } from '../../core/devices/types.ts'
-import { FAN_NAME, FEATURE_NAME, MODE_NAME, SWING_H_NAME, SWING_V_NAME } from '../../core/state/describe.ts'
+import { FAN_NAME, FEATURE_NAME, MODE_NAME, MODE_SHORT, SWING_H_NAME, SWING_V_NAME } from '../../core/state/describe.ts'
 import type { AcState, Feature } from '../../core/state/types.ts'
 import { send, toast, togglePower } from '../app.ts'
 import { FanBars, Icon, MODE_ICON } from './icons.tsx'
@@ -121,7 +121,7 @@ export function Dial({ d, live }: { d: Device; live: LiveState }) {
         <circle cx="120" cy="120" r={R} class="track" stroke-dasharray={`${(C * ARC) / 360} ${C}`} transform="rotate(135 120 120)" />
         <circle cx="120" cy="120" r={R} class="fill" stroke-dasharray={`${(C * ARC * k) / 360} ${C}`} transform="rotate(135 120 120)" />
         <circle cx={120 + R * Math.cos(a)} cy={120 + R * Math.sin(a)} r="15" class="thumb" />
-        <text x="58" y="226" class="lim">{min}</text><text x="182" y="226" class="lim">{max}</text>
+        <text x="58" y="224" class="lim">{min}</text><text x="182" y="224" class="lim">{max}</text>
         <svg x="58" y="72" width="136" height="84"><Seven value={live.confidence === 'unknown' && !live.pending ? null : t} label="" /></svg>
         <text x="120" y="182" class="cap">{s.power ? MODE_NAME[s.mode] : 'Desligado'}</text>
       </svg>
@@ -141,7 +141,7 @@ export function ModernRemote({ d, live, special, l }: { d: Device; live: LiveSta
     <section class="modern" aria-label="Controle moderno">
       <Dial d={d} live={live} />
       <button type="button" class={`big-power ${s.power ? 'on' : ''}`} aria-pressed={s.power} onClick={() => togglePower(d)}><Icon n="power" size={26} />{s.power ? 'Desligar' : 'Ligar'}</button>
-      {c.modes.length > 1 && <div class="modes" role="radiogroup" aria-label="Modo">{c.modes.map((m) => <button type="button" role="radio" aria-checked={s.power && s.mode === m} class={`m-${m}`} onClick={() => pick({ mode: m })}><Icon n={MODE_ICON[m]} size={26} /><span>{MODE_NAME[m]}</span></button>)}</div>}
+      {c.modes.length > 1 && <div class="modes" role="radiogroup" aria-label="Modo">{c.modes.map((m) => <button type="button" role="radio" aria-checked={s.power && s.mode === m} class={`m-${m}`} aria-label={MODE_NAME[m]} onClick={() => pick({ mode: m })}><Icon n={MODE_ICON[m]} size={26} /><span>{MODE_SHORT[m]}</span></button>)}</div>}
       {c.fans.length > 1 && <div class="grp"><h3>Ventilação<span>{s.power ? FAN_NAME[s.fan] : ''}</span></h3><div class="opts">{c.fans.map((f) => <button type="button" class="opt fanopt" aria-pressed={s.power && f === s.fan} aria-label={FAN_NAME[f]} onClick={() => need(() => send(d, { fan: f }))}>{f === 'auto' ? <><Icon n="auto" size={20} />Auto</> : <FanBars fan={f} fans={c.fans} />}</button>)}</div></div>}
       {!d.look.hidden.includes('swingV') && pos('Aleta vertical', c.swingV, s.swingV, SWING_V_NAME, (v) => send(d, { swingV: v }))}
       {!d.look.hidden.includes('swingH') && pos('Aleta horizontal', c.swingH, s.swingH, SWING_H_NAME, (v) => send(d, { swingH: v }))}

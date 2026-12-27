@@ -14,12 +14,14 @@ export function AcUnit({ s, caps, confidence, pending }: { s: AcState; caps: Cap
       aria-label={`Aparelho ${on ? 'ligado' : 'desligado'}${on && s.swingV === 'auto' ? ', aletas oscilando' : ''}`} style={{ '--speed': `${speed}s`, '--open': open, '--skew': `${H_SKEW[s.swingH] ?? 0}deg` }}>
       <defs>
         <linearGradient id="u-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset=".62" stop-color="#f3f5f4" /><stop offset="1" stop-color="#d5dbd9" /></linearGradient>
+        <linearGradient id="u-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
         <linearGradient id="u-air" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient>
         <clipPath id="u-clip"><rect x="0" y="158" width="640" height="172" /></clipPath>
       </defs>
       <g clip-path="url(#u-clip)">
         <g class={`air ${on ? '' : 'gone'} ${vAuto ? 'v-auto' : ''}`}>
           <g class={`air-h ${hAuto ? 'h-auto' : ''}`}>
+            <path class="sheet-air" fill="url(#u-sheet)" d={`M66 158H574L${574 + 26 * reach} ${160 + 168 * reach}Q320 ${176 + 168 * reach} ${66 - 26 * reach} ${160 + 168 * reach}Z`} />
             {s.windFree && on ? Array.from({ length: 54 }, (_, i) => <circle class="mist" cx={70 + (i % 18) * 29.4 + ((i / 18) | 0) * 9} cy={176 + ((i / 18) | 0) * 26} r="3.2" style={{ '--i': i % 7 }} />)
               : Array.from({ length: n }, (_, i) => { const x = 82 + i * 59.5, w = i % 2 ? 14 : -14, sp = s.swingH === 'wide' ? (i - 4) * 13 : 0, h = 160 * reach
                 return <path class="strand" style={{ '--i': i }} pathLength={100} d={`M${x} 160c${w} ${h * 0.3} ${-w + sp * 0.5} ${h * 0.6} ${sp} ${h}`} /> })}
