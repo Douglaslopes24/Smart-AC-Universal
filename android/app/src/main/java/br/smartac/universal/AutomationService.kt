@@ -24,7 +24,7 @@ class AutomationService : Service() {
     private var page: Page? = null
     private var current: String? = null
     private var wake: PowerManager.WakeLock? = null
-    private val giveUp = Runnable { Log.w(TAG, "Tempo esgotado"); finish() }
+    private val giveUp = Runnable { Log.w(TAG, "Tempo esgotado: $current"); finish() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,6 +57,8 @@ class AutomationService : Service() {
         page = Page(this).also { it.done = ::finish; it.load("executar-$id") }
     }
     private fun finish() { main.post {
+        if (current == null) return@post
+        Log.i(TAG, "Automação encerrada: $current, ${if (page == null) "na tela aberta" else "sem tela"}")
         main.removeCallbacks(giveUp)
         MainActivity.page?.done = null
         page?.destroy(); page = null; current = null

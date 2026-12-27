@@ -1,0 +1,64 @@
+/**
+ * Instala o APK num emulador ou celular ligado por adb, abre e exercita a casca nativa de verdade.
+ * node tools/android-smoke.ts caminho/app-debug.apk
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createSocket } from 'node:dgram'
+
+const PKG = 'br.smartac.universal', out = new URL('../smoke/', import.meta.url).pathname
+mkdirSync(out, { recursive: true })
+const adb = (...a: string[]) => execFileSync('adb', a, { maxBuffer: 1 << 26 }), sh = (...a: string[]) => adb('shell', ...a).toString().trim(), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const until = async <T>(what: string, f: () => T | Promise<T>, ms = 30000): Promise<NonNullable<T>> => { for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v as NonNullable<T> } throw new Error(`Tempo esgotado: ${what}`) }
+const log = () => adb('logcat', '-d', '-s', 'SmartAC:*', 'AndroidRuntime:E', 'chromium:*').toString()
+let checks = 0
+const ok = (name: string, v: unknown, detail?: unknown) => { if (!v) throw new Error(`Falhou: ${name} ${detail === undefined ? '' : JSON.stringify(detail)}`); checks++; console.log(`ok  ${name}`) }
+
+async function attach() {
+  const pid = await until('processo do aplicativo', () => sh('pidof', PKG))
+  adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`)
+  const page = await until('página', async () => ((await (await fetch('http://127.0.0.1:9333/json')).json()) as any[]).find((p) => p.url.startsWith('http://localhost')))
+  const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, f) => { ws.onopen = r; ws.onerror = f })
+  let n = 0; const wait = new Map<number, (v: any) => void>()
+  ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); wait.get(m.id)?.(m) }
+  const run = async (expression: string): Promise<any> => { const id = ++n, m: any = await new Promise((r) => { wait.set(id, r); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } })) }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? m.result.exceptionDetails.text); return m.result?.result?.value }
+  await until('interface', () => run(`!!document.querySelector('.tabs')`))
+  await run(`window.t_call = (m, a = {}) => new Promise((ok) => { const id = 900000 + Math.floor(Math.random() * 1e5), old = window.__smartac; window.__smartac = (i, good, j) => { if (i === id) { window.__smartac = old; ok({ ok: good, v: JSON.parse(j) }) } else old(i, good, j) }; SmartACNative.call(id, m, JSON.stringify(a)) }); 1`)
+  return { run, call: (m: string, a: object = {}) => run(`t_call(${JSON.stringify(m)}, ${JSON.stringify(a)})`), close: () => ws.close() }
+}
+const shot = (name: string) => writeFileSync(`${out}${name}.png`, adb('exec-out', 'screencap', '-p'))
+
+try {
+  adb('install', '-r', process.argv[2]); adb('logcat', '-c'); sh('am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
+  let p = await attach()
+  ok('abre no modo real, sem faixa de casa virtual', await p.run(`!document.querySelector('.simbar') && !!document.querySelector('.add-strip, .empty')`))
+  shot('1-inicio')
+  const info = await p.call('info'); ok('informa o aparelho', info.ok && info.v.label.includes('Android'), info); console.log(`    ${info.v.label}. ${info.v.vault}`)
+  const ir = await p.call('ir.info'); ok('emulador sem infravermelho é informado como sem', ir.ok && ir.v.available === false, ir)
+  const tx = await p.call('ir.transmit', { frequency: 38000, pulses: [9000, 4500, 560, 560] }); ok('não finge emitir', !tx.ok && tx.v.code === 'unsupported', tx)
+  await p.call('secret.set', { name: 'teste', value: 'segredo çã' }); const s = await p.call('secret.get', { name: 'teste' }); ok('cofre guarda e devolve', s.v.value === 'segredo çã', s)
+  ok('cofre não grava texto puro', !sh('run-as', PKG, 'cat', 'shared_prefs/vault.xml').includes('segredo')); await p.call('secret.remove', { name: 'teste' }); ok('cofre apaga', (await p.call('secret.get', { name: 'teste' })).v.value === null)
+  const net = await p.call('net.info'); ok('lê a rede', net.ok && (net.v === null || /^\d+\.\d+\.\d+\.\d+$/.test(net.v.broadcast)), net)
+  const bad = await p.call('http', { url: 'http://example.com/' }); ok('recusa http fora da rede da casa', !bad.ok, bad)
+  // O emulador enxerga este computador em 10.0.2.2.
+  const { createServer } = await import('node:http'); const web = createServer((q, r) => { let b = ''; q.on('data', (d) => (b += d)); q.on('end', () => { r.statusCode = q.headers['x-bridge-token'] === 'abc' ? 200 : 401; r.end(`${q.method} ${b}`) }) }); await new Promise<void>((r) => web.listen(8099, r))
+  const h = await p.call('http', { method: 'POST', url: 'http://10.0.2.2:8099/x', headers: { 'X-Bridge-Token': 'abc' }, body: '{"é":1}' }); ok('http local com cabeçalho e corpo', h.ok && h.v.status === 200 && h.v.body === 'POST {"é":1}', h)
+  const no = await p.call('http', { url: 'http://10.0.2.2:8099/x' }); ok('http devolve o 401', no.ok && no.v.status === 401, no); web.close()
+  const udp = createSocket('udp4'); udp.on('message', (d, r) => udp.send(Buffer.concat([Buffer.from('eco:'), d]), r.port, r.address)); await new Promise<void>((r) => udp.bind(8098, r))
+  const echo = await p.run(`(async () => { const { v: { id } } = await t_call('udp.open'); const got = new Promise((r) => { const old = window.__smartacEvent; window.__smartacEvent = (n, j) => { const m = JSON.parse(j); if (n === 'udp' && m.id === id) r(atob(m.data)); return old(n, j) } }); await t_call('udp.send', { id, data: btoa('oi'), host: '10.0.2.2', port: 8098 }); const v = await Promise.race([got, new Promise((r) => setTimeout(() => r('nada'), 6000))]); await t_call('udp.close', { id }); return v })()`); ok('UDP vai e volta', echo === 'eco:oi', echo); udp.close()
+  ok('página não carrega nada de fora', await p.run(`fetch('https://example.com').then(() => false, () => true)`))
+
+  const a = await p.call('alarm.sync', { alarms: [{ id: 'aberta', at: Date.now() + 3000 }] }); ok('alarme exato liberado', a.v.exact === true, a)
+  await until('alarme com a tela aberta', () => log().includes('Automação encerrada: aberta, na tela aberta')); ok('alarme chega à tela aberta', true)
+  await p.run(`location.hash = 'simulador'`); await p.run(`localStorage.setItem('smartac:mode', 'sim'); location.hash = 'inicio'; location.reload()`); p.close(); await sleep(1500)
+  p = await attach(); await until('casa virtual', () => p.run(`document.querySelectorAll('.strip').length === 4`)); await sleep(1500); ok('casa virtual roda no Android', true); shot('2-casa-virtual')
+  await p.run(`document.querySelector('.strip a').click()`); await sleep(1500); shot('3-controle')
+  await p.run(`localStorage.setItem('smartac:mode', 'real')`)
+  await p.call('alarm.sync', { alarms: [{ id: 'fechada', at: Date.now() + 9000 }] }); p.close()
+  sh('input', 'keyevent', 'HOME'); await sleep(1000); sh('am', 'kill', PKG); ok('aplicativo encerrado pelo sistema', !(() => { try { return sh('pidof', PKG) } catch { return '' } })())
+  await until('alarme com o aplicativo fechado', () => log().includes('Automação encerrada: fechada, sem tela'), 60000); ok('alarme roda com o aplicativo fechado', true)
+  const text = log(); ok('sem falhas nem erros de script', !/FATAL EXCEPTION|Uncaught|Tempo esgotado/.test(text), text.match(/.*(FATAL EXCEPTION|Uncaught|Tempo esgotado).*/)?.[0])
+  console.log(`\n${checks} verificações passaram`)
+  process.exit(0)
+} catch (e: any) { console.error(e.message); try { shot('falha') } catch { /* sem tela */ } process.exitCode = 1 } finally { writeFileSync(`${out}logcat.txt`, adb('logcat', '-d')) }
+process.exit()
