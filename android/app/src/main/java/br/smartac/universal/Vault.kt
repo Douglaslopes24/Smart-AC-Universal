@@ -14,6 +14,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 
 /** Senhas e tokens cifrados com AES-GCM. A chave nasce no Android Keystore e nunca sai dele. */
+@android.annotation.SuppressLint("ApplySharedPref") // já roda fora da linha principal, e o segredo precisa estar no disco ao responder
 class Vault(context: Context) {
     private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
 
@@ -50,10 +51,10 @@ class Vault(context: Context) {
         val c = Cipher.getInstance(ALGORITHM)
         c.init(Cipher.ENCRYPT_MODE, key()); c.updateAAD(name.toByteArray())
         val data = c.doFinal(value.toByteArray())
-        prefs.edit().putString(name, Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(data, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(name, Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(data, Base64.NO_WRAP)).commit().let { if (!it) throw BridgeError("protocol", "Não foi possível gravar no cofre") }
     }
 
-    fun remove(name: String) = prefs.edit().remove(name).apply()
+    fun remove(name: String) { prefs.edit().remove(name).commit() }
 
     private companion object { const val ALIAS = "smartac"; const val ALGORITHM = "AES/GCM/NoPadding" }
 }

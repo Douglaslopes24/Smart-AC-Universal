@@ -3,4 +3,5 @@
     <string name="app_name">Smart AC Universal</string>
     <string name="channel">Automações</string>
     <string name="running">Executando uma automação</string>
+    <string name="old_browser">O componente Android System WebView deste celular é antigo (versão %1$d). Toque para atualizar pela Play Store e abra o aplicativo de novo.</string>
 </resources>

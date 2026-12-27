@@ -10,13 +10,15 @@ export interface Store {
   clear(t: Table): Promise<void>
 }
 
+/** WebView antigo não tem structuredClone; nesse caso guarda a própria referência. */
+const copy = <T>(v: T): T => (typeof structuredClone === 'function' ? structuredClone(v) : v)
 export class MemoryStore implements Store {
   readonly persistent = false
   private t = new Map<Table, Map<string, unknown>>()
   private of(t: Table) { let m = this.t.get(t); if (!m) this.t.set(t, (m = new Map())); return m }
-  async get<T>(t: Table, id: string) { return structuredClone(this.of(t).get(id)) as T | undefined }
-  async all<T>(t: Table) { return [...this.of(t).values()].map((v) => structuredClone(v)) as T[] }
-  async put(t: Table, id: string, v: unknown) { this.of(t).set(id, structuredClone(v)) }
+  async get<T>(t: Table, id: string) { return copy(this.of(t).get(id)) as T | undefined }
+  async all<T>(t: Table) { return [...this.of(t).values()].map((v) => copy(v)) as T[] }
+  async put(t: Table, id: string, v: unknown) { this.of(t).set(id, copy(v)) }
   async remove(t: Table, id: string) { this.of(t).delete(id) }
   async clear(t: Table) { this.of(t).clear() }
 }

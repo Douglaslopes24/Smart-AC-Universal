@@ -53,7 +53,7 @@ export function arrange(l: RemoteLayout, c: Capabilities, look: { order: string[
   // Fileiras de teclas pequenas com sobra de espaço se juntam.
   const out: Cell[][] = []
   for (const r of rows) {
-    const last = out.at(-1), flat = (x: Cell[]) => x.every((y) => y.shape === 'flat')
+    const last = out[out.length - 1], flat = (x: Cell[]) => x.every((y) => y.shape === 'flat')
     if (last && flat(last) && flat(r) && last.length + r.length <= 5) last.push(...r); else out.push([...r])
   }
   return out

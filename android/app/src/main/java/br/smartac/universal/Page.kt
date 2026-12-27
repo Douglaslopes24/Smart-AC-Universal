@@ -78,7 +78,7 @@ class Page(private val context: Context, activity: MainActivity? = null) {
         const val ORIGIN = "http://localhost"
         private val csp by lazy { "default-src 'none'; script-src 'self' ${if (chrome() < 97) "'unsafe-eval'" else "'wasm-unsafe-eval'"}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'" }
         /** Antes do Chrome 97, WebAssembly só roda com 'unsafe-eval'. */
-        private fun chrome() = Regex("Chrome/(\\d+)").find(userAgent)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        fun chrome() = Regex("Chrome/(\\d+)").find(userAgent)?.groupValues?.get(1)?.toIntOrNull() ?: 0
         private var userAgent = ""
         fun isOurs(u: Uri) = u.scheme == "http" && u.host == "localhost" && (u.port == -1 || u.port == 80)
         fun typeOf(path: String) = when (path.substringAfterLast('.')) { "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "svg" -> "image/svg+xml"; "woff2" -> "font/woff2"; "json" -> "application/json"; "wasm" -> "application/wasm"; "png" -> "image/png"; else -> "application/octet-stream" }

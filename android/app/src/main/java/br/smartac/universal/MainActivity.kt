@@ -7,11 +7,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.FrameLayout
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -41,7 +43,17 @@ class MainActivity : Activity() {
             v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsets.CONSUMED
         }
         setContentView(frame)
+        if (Page.chrome() in 1..83) return oldBrowser(frame)
         if (state == null || own.view.restoreState(state) == null) own.load()
+    }
+
+    /** A interface precisa do Chrome 84 ou mais novo; quem fornece isso é um componente que a loja atualiza. */
+    private fun oldBrowser(frame: FrameLayout) {
+        frame.removeAllViews()
+        frame.addView(Button(this).apply {
+            text = getString(R.string.old_browser, Page.chrome())
+            setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview"))) } }
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); own.view.saveState(out) }

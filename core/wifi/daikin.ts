@@ -41,7 +41,7 @@ export class DaikinClient {
 
   async capabilities(): Promise<Capabilities> {
     const m = await this.get('aircon/get_model_info').catch(() => ({}) as DaikinValues)
-    const c = structuredClone(DAIKIN_CAPS)
+    const c = JSON.parse(JSON.stringify(DAIKIN_CAPS)) as typeof DAIKIN_CAPS
     if (m.en_frate === '0') c.fans = ['auto']
     if (m.en_fdir === '0') { c.swingV = []; c.swingH = [] }
     if (m.s_fdir === '1') c.swingH = []
