@@ -88,5 +88,5 @@
 "BOSCH144": {"roundTrip":true,"caps":{"modes":["auto","cool","heat","dry","fan"],"fans":["auto","min","low","medium","high","max"],"temp":{"min":16,"max":30,"step":1},"swingV":[],"swingH":[],"features":["quiet"]}},
 "DAIKIN312": {"roundTrip":true,"caps":{"modes":["auto","cool","heat","dry","fan"],"fans":["auto","min","low","medium","high","max"],"temp":{"min":18,"max":32,"step":0.5},"swingV":["off","auto","highest","high","middle","low","lowest"],"swingH":["off","auto","leftMax","left","middle","right","rightMax","wide"],"features":["sleep","turbo","eco","quiet","light","ionizer","clean","beep"]}},
 "YORK": {"roundTrip":true,"caps":{"modes":["auto","cool","heat","dry","fan"],"fans":["auto","min","medium","max"],"temp":{"min":18,"max":32,"step":1},"swingV":[],"swingH":[],"features":[]}},
-"EUROM": {"roundTrip":true,"caps":{"modes":["auto","cool","heat","dry"],"fans":["min","medium","max"],"temp":{"min":16,"max":32,"step":1},"swingV":["off","auto"],"swingH":[],"features":[]}}
+"EUROM": {"roundTrip":true,"caps":{"modes":["cool","heat","dry","fan"],"fans":["min","medium","max"],"temp":{"min":16,"max":32,"step":1},"swingV":["off","auto"],"swingH":[],"features":[]}}
 }

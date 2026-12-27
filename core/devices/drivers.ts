@@ -3,7 +3,7 @@ import type { IrControl } from '../catalog/types.ts'
 import type { Emitter } from '../emitters/types.ts'
 import type { HomeAssistantClient } from '../homeassistant/client.ts'
 import { haApply, haState } from '../homeassistant/climate.ts'
-import { codesetSignal } from '../ir/codeset.ts'
+import { resolveCodeset } from '../ir/codeset.ts'
 import type { IrEngine } from '../ir/engine.ts'
 import type { IrSignal } from '../ir/pulses.ts'
 import { CommError, sleep, type Platform } from '../platform/types.ts'
@@ -45,12 +45,12 @@ export async function createDriver(link: Link, s: DriverServices, dev: { id: str
   return f(link, s, dev)
 }
 
-export async function buildSignals(control: IrControl, s: DriverServices, dev: { id: string; caps: Capabilities }, next: AcState, prev: AcState | null): Promise<IrSignal[]> {
-  if (control.kind === 'irremote') return [s.ir.encode(control.protocol, next, { model: control.model, prev, sensorTemp: next.followMe ? next.roomTemp : null })]
-  if (control.kind === 'codeset') return [codesetSignal(await s.catalog.codeset(control.id), next)]
+export async function buildSignals(control: IrControl, s: DriverServices, dev: { id: string; caps: Capabilities }, next: AcState, prev: AcState | null): Promise<{ signals: IrSignal[]; state: AcState }> {
+  if (control.kind === 'irremote') return { state: next, signals: [s.ir.encode(control.protocol, next, { model: control.model, prev, sensorTemp: next.followMe ? next.roomTemp : null })] }
+  if (control.kind === 'codeset') { const r = resolveCodeset(await s.catalog.codeset(control.id), next); return { state: r.state, signals: [r.signal] } }
   const set = await s.learned(dev.id)
   if (!set) throw new CommError('unsupported', 'Este controle ainda não tem comandos aprendidos')
-  return learnedSignals(set, next, prev ?? { ...next, power: !next.power }, dev.caps)
+  return { state: next, signals: learnedSignals(set, next, prev ?? { ...next, power: !next.power }, dev.caps) }
 }
 
 registerDriver('ir', async (link: Extract<Link, { type: 'ir' }>, s, dev) => {
@@ -58,9 +58,9 @@ registerDriver('ir', async (link: Extract<Link, { type: 'ir' }>, s, dev) => {
   return {
     channel: ble ? 'Bluetooth' : 'Infravermelho', via: name, feedback: false,
     async apply(next, prev) {
-      const list = await buildSignals(link.control, s, dev, next, prev)
-      for (const [i, sig] of list.entries()) { if (i) await sleep(350); await emitter.send(sig, { control: link.control, state: next, prev }) }
-      return { state: next, confidence: 'estimated' }
+      const { signals, state } = await buildSignals(link.control, s, dev, next, prev)
+      for (const [i, sig] of signals.entries()) { if (i) await sleep(350); await emitter.send(sig, { control: link.control, state, prev }) }
+      return { state, confidence: 'estimated' }
     },
   }
 })
@@ -99,16 +99,23 @@ registerDriver('gree', async (link: Extract<Link, { type: 'gree' }>, s, dev) => 
 
 registerDriver('ha', async (link: Extract<Link, { type: 'ha' }>, s) => {
   const need = () => { const h = s.homeAssistant(); if (!h || h.status !== 'online') throw new CommError('offline', 'Home Assistant desconectado'); return h }
+  // Desligado, o Home Assistant não informa o modo; guarda-se o último visto.
+  let last: AcState | undefined
   const now = (h: HomeAssistantClient): Reading => {
     const e = h.entities.get(link.entityId)
     if (!e) throw new CommError('unsupported', `A entidade ${link.entityId} não existe mais no Home Assistant`)
-    return haState(e, h.fahrenheit)
+    const r = haState(e, h.fahrenheit, last)
+    if (r.confidence !== 'unknown') last = r.state
+    return r
   }
   return {
     channel: 'Home Assistant', via: link.entityId, feedback: true,
     async apply(next, prev) {
-      const h = need(), before = now(h)
-      await haApply(h, link.entityId, next, prev ?? before.state)
+      const h = need()
+      if (prev && !last) last = prev
+      const before = now(h)
+      // Compara com o que o aparelho está fazendo agora, não com o que o aplicativo lembrava.
+      await haApply(h, link.entityId, next, before.state)
       // O serviço responde antes de a entidade mudar; espera o evento.
       for (let i = 0; i < 24 && !agrees(next, now(h).state, next.mode !== 'dry' && next.mode !== 'fan'); i++) await sleep(125)
       return now(h)
@@ -116,7 +123,7 @@ registerDriver('ha', async (link: Extract<Link, { type: 'ha' }>, s) => {
     async read() { return now(need()) },
     watch(cb) {
       const h = s.homeAssistant()
-      return h ? h.onEntity((e) => { if (e.entity_id === link.entityId) cb(haState(e, h.fahrenheit)) }) : () => {}
+      return h ? h.onEntity((e) => { if (e.entity_id === link.entityId) cb(now(h)) }) : () => {}
     },
   }
 })

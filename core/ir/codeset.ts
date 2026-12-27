@@ -47,15 +47,32 @@ export function unpackSignal(code: string, set: Pick<CodeSet, 'pairs' | 'frequen
   return { frequency: set.frequency, pulses }
 }
 
-export function codesetSignal(set: CodeSet, s: AcState): IrSignal {
-  if (!s.power) return unpackSignal(set.off, set)
+/**
+ * Acha o sinal gravado mais próximo do pedido e diz qual estado ele representa.
+ * Alguns controles têm faixas de temperatura ou ventilações diferentes por modo.
+ */
+export function resolveCodeset(set: CodeSet, s: AcState): { state: AcState; signal: IrSignal } {
+  if (!s.power) return { state: s, signal: unpackSignal(set.off, set) }
   const byFan = set.codes[s.mode]
   if (!byFan) throw new Error('Este conjunto de códigos não tem esse modo')
-  const fanKey = s.turbo && byFan.turbo ? 'turbo' : s.quiet && byFan.quiet ? 'quiet' : s.eco && byFan.eco ? 'eco' : s.fan
-  const bySwing = byFan[fanKey] ?? byFan.auto ?? Object.values(byFan)[0]
-  const list = bySwing[s.swingV] ?? bySwing.off ?? Object.values(bySwing)[0]
-  const at = list.length === 1 ? 0 : Math.round((s.temp - set.caps.temp.min) / set.caps.temp.step)
-  const code = list[at]
-  if (!code) throw new Error(`Não há código gravado para ${s.temp} °C neste modo`)
-  return unpackSignal(code, set)
+  const { min, step } = set.caps.temp, special = (['turbo', 'quiet', 'eco'] as const).find((f) => s[f] && byFan[f])
+  const wanted = special ?? s.fan, order = [wanted, 'auto', ...Object.keys(byFan)]
+  let best: { d: number; code: string; fan: string; swing: string; temp: number } | null = null
+  order.forEach((fan, i) => {
+    for (const [swing, list] of Object.entries(byFan[fan] ?? {})) list.forEach((code, at) => {
+      if (!code) return
+      const temp = list.length === 1 ? s.temp : min + at * step
+      const d = Math.abs(temp - s.temp) * 100 + (swing === s.swingV ? 0 : swing === 'off' ? 5 : 6) + (fan === wanted ? 0 : 10 + i)
+      if (!best || d < best.d) best = { d, code, fan, swing, temp }
+    })
+  })
+  if (!best) throw new Error('Não há código gravado neste modo')
+  const b = best as { code: string; fan: string; swing: string; temp: number }
+  const isSpecial = ['turbo', 'quiet', 'eco'].includes(b.fan)
+  return {
+    signal: unpackSignal(b.code, set),
+    state: { ...s, temp: b.temp, swingV: b.swing as AcState['swingV'], turbo: b.fan === 'turbo', quiet: b.fan === 'quiet', eco: b.fan === 'eco', ...(isSpecial || !(b.fan in FAN_KEYS) ? {} : { fan: b.fan as AcState['fan'] }) },
+  }
 }
+const FAN_KEYS = { auto: 1, min: 1, low: 1, medium: 1, mediumHigh: 1, high: 1, max: 1 }
+export const codesetSignal = (set: CodeSet, s: AcState): IrSignal => resolveCodeset(set, s).signal

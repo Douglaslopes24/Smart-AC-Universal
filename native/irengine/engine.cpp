@@ -8,7 +8,10 @@
 #include "IRrecv.h"
 #include "IRsend_test.h"
 #include "IRutils.h"
+#include "ir_Delonghi.h"
+#include "ir_Eurom.h"
 #include "ir_Kelon.h"
+#include "ir_Rhoss.h"
 #include "ir_York.h"
 
 PulseSink g_sink;
@@ -229,6 +232,24 @@ EMSCRIPTEN_KEEPALIVE int ac_decode(int n, int tolerance, int32_t* out,
       ac.setRaw(r.state, r.bits / 8);
       s.power = was_on != static_cast<bool>(ac._.Power);
       s.sleep = -1;
+    }
+    // Correções de leitura: a biblioteca gera estes quadros certo, mas os lê incompletos.
+    if (r.decode_type == decode_type_t::DELONGHI_AC) {
+      IRDelonghiAc ac(0);
+      ac.setRaw(r.value);
+      s.power = ac.getPower();
+      s.mode = IRDelonghiAc::toCommonMode(ac.getMode());
+    } else if (r.decode_type == decode_type_t::RHOSS) {
+      s.degrees += kRhossTempMin;
+    } else if (r.decode_type == decode_type_t::EUROM) {
+      const uint8_t b = r.state[2], m = b & 0x07;
+      s.mode = IREuromAc::toCommonMode(m == 2 ? kEuromDehumidify : m == 3 ? kEuromVentilate : m);
+      if (m == kEuromCool || m == kEuromHeat)
+        s.degrees = (b & 0x08) ? kEuromMaxTempC : kEuromMinTempC + (b >> 4);
+    } else if (r.decode_type == decode_type_t::PANASONIC_AC &&
+               s.model == panasonic_ac_remote_model_t::kPanasonicCkp) {
+      // Neste controle o bit de energia significa "alternar".
+      s.power = was_on != s.power;
     }
     out[1] = s.model;
     out[2] = 1;
