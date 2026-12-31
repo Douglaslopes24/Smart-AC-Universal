@@ -60,6 +60,15 @@ class DictionaryTest {
     }
 
     @Test
+    fun `selecao vai e volta pelo identificador`() {
+        for (s in listOf(ThemeSelection.All, ThemeSelection.of(Theme.MUSIC), ThemeSelection.of(Theme.HUMAN_BODY, Theme.GAMES))) {
+            assertEquals(s, ThemeSelection.fromId(s.id))
+        }
+        assertEquals(null, ThemeSelection.fromId("animais+nada"))
+        assertEquals(null, ThemeSelection.fromId(""))
+    }
+
+    @Test
     fun `todos os temas junta tudo sem repetir`() {
         val all = pack.words(ThemeSelection.All)
         assertEquals(all.size, all.distinctBy { it.letters }.size)

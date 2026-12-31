@@ -55,6 +55,23 @@ public data class Board(
         return List(steps + 1) { i -> Cell(from.row + dRow.compareTo(0) * i, from.col + dCol.compareTo(0) * i) }
     }
 
+    /**
+     * Ponta do traço quando o dedo está em [target]: aproxima da direção reta mais próxima e
+     * recua até caber na grade, para o jogador não precisar de precisão nas diagonais.
+     */
+    public fun snap(from: Cell, target: Cell): Cell {
+        val dRow = target.row - from.row
+        val dCol = target.col - from.col
+        val absRow = kotlin.math.abs(dRow)
+        val absCol = kotlin.math.abs(dCol)
+        // 5/12 é a tangente de 22,6 graus, o meio do caminho entre a reta e a diagonal.
+        val stepRow = if (absRow * 12 < absCol * 5) 0 else dRow.compareTo(0)
+        val stepCol = if (absCol * 12 < absRow * 5) 0 else dCol.compareTo(0)
+        var length = maxOf(absRow, absCol)
+        while (length > 0 && Cell(from.row + stepRow * length, from.col + stepCol * length) !in this) length--
+        return Cell(from.row + stepRow * length, from.col + stepCol * length)
+    }
+
     /** Palavra traçada entre os dois toques, em qualquer sentido. */
     public fun placementBetween(from: Cell, to: Cell): Placement? =
         placements.firstOrNull { p -> (p.start == from && p.end == to) || (p.start == to && p.end == from) }

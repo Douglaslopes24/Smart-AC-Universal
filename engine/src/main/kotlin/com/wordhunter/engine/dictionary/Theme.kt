@@ -57,5 +57,11 @@ public sealed interface ThemeSelection {
 
     public companion object {
         public fun of(vararg themes: Theme): ThemeSelection = Some(themes.toList())
+
+        /** Inverso de [id]; `null` se o texto não for uma seleção conhecida. */
+        public fun fromId(id: String): ThemeSelection? {
+            if (id == All.id) return All
+            return Some(id.split('+').map { Theme.fromId(it) ?: return null })
+        }
     }
 }

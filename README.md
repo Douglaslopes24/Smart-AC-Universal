@@ -7,12 +7,34 @@ Jogo Android de caça-palavras com níveis infinitos, desafio diário, ranking e
 | Etapa | Conteúdo | Estado |
 |---|---|---|
 | 1 | Motor do jogo, dicionário, pontuação, dificuldade automática e níveis infinitos | Pronta |
-| 2 | Aplicativo Android jogável offline (Compose, Room, DataStore) | A fazer |
+| 2 | Aplicativo Android jogável offline (Compose, Room, DataStore) | Pronta, falta testar em aparelho real |
 | 3 | Backend Supabase: migrações SQL, RLS e Edge Functions | A fazer |
 | 4 | Conta, sincronização, desafio diário e ranking | A fazer |
 | 5 | XP, moedas, conquistas e loja | A fazer |
 | 6 | Multiplayer | A fazer |
 | 7 | Revisão final, APK assinado e publicação | A fazer |
+
+Os modos que dependem de etapas futuras não aparecem no menu até funcionarem.
+
+## Configuração
+
+1. Instale o JDK 21 e o Android SDK (plataforma 36). O Android Studio já traz os dois.
+2. Abra a pasta do projeto no Android Studio, ou crie `local.properties` com
+   `sdk.dir=/caminho/do/android-sdk` para compilar pelo terminal.
+
+```sh
+./gradlew :app:assembleDebug        # APK de teste em app/build/outputs/apk/debug
+./gradlew :app:installDebug         # instala no aparelho conectado
+./gradlew :engine:test              # testes do motor
+./gradlew :app:testDebugUnitTest    # testes do app, sem precisar de aparelho
+./gradlew :app:lintDebug
+./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true
+                                    # grava as telas em app/build/outputs/roborazzi
+./gradlew -q :tools:board-cli:run --args="normal animais minha-seed"
+                                    # mostra o tabuleiro de uma seed
+```
+
+Roda no Android 8.0 (API 26) ou mais novo. O APK de publicação ainda sai sem assinatura.
 
 ## Estrutura
 
@@ -21,16 +43,13 @@ Jogo Android de caça-palavras com níveis infinitos, desafio diário, ranking e
   - `dictionary/`: temas, idiomas e normalização das palavras.
   - `game/`: estado da partida e pontuação.
   - `progress/`: dificuldade automática e níveis infinitos.
+- `app/`: aplicativo em Jetpack Compose.
+  - `session/`: partida do jogador, que pode ter vários tabuleiros, e o formato em que é salva.
+  - `data/`: Room (progresso, histórico, partidas salvas) e DataStore (preferências).
+  - `ui/`: telas, navegação e tema visual.
+  - `schemas/`: esquema do banco em cada versão, usado para testar migrações.
 - `tools/board-cli/`: mostra no terminal o tabuleiro de uma seed.
-
-## Comandos
-
-Requer JDK 17 ou mais novo.
-
-```sh
-./gradlew :engine:test
-./gradlew -q :tools:board-cli:run --args="normal animais minha-seed"
-```
+- `docs/licencas/`: licença da fonte Lexend.
 
 ## Manutenção
 
@@ -44,4 +63,12 @@ com poucas palavras.
 
 **Cuidado com as seeds.** A mesma seed só gera a mesma grade enquanto o algoritmo e o
 dicionário forem os mesmos. `GoldenBoardTest` quebra quando isso muda. Depois do lançamento,
-aumente `BoardGenerator.VERSION` e atualize aplicativo e servidor juntos.
+aumente `BoardGenerator.VERSION` e atualize aplicativo e servidor juntos. As partidas salvas no
+aparelho guardam a grade inteira e não são afetadas.
+
+**Mudar o banco do aparelho.** Aumente a versão em `WordHunterDatabase`, escreva a migração e
+faça commit do novo arquivo em `app/schemas/`. Sem migração, o app fecha ao abrir depois da
+atualização.
+
+**Antes de publicar.** `applicationId` é `com.wordhunter.app`. Ele não pode mudar depois do
+primeiro envio à Google Play, então confirme se está livre antes disso.

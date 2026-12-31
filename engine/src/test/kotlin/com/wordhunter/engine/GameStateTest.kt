@@ -124,4 +124,18 @@ class GameStateTest {
         assertEquals(40, left.score)
         assertThrows<IllegalArgumentException> { game.advance(-1) }
     }
+
+    @Test
+    fun `traco torto se ajusta a direcao mais proxima e fica na grade`() {
+        val from = Cell(2, 2)
+        assertEquals(Cell(2, 5), board.snap(from, Cell(3, 5)))
+        assertEquals(Cell(5, 5), board.snap(from, Cell(4, 5)))
+        assertEquals(Cell(0, 2), board.snap(from, Cell(0, 2)))
+        assertEquals(Cell(0, 4), board.snap(from, Cell(0, 5)))
+        assertEquals(from, board.snap(from, from))
+        for (r in 0..5) for (c in 0..5) for (tr in 0..5) for (tc in 0..5) {
+            val end = board.snap(Cell(r, c), Cell(tr, tc))
+            assertEquals(true, board.line(Cell(r, c), end) != null, "($r,$c) -> ($tr,$tc) = $end")
+        }
+    }
 }
