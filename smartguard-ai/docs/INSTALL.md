@@ -1,0 +1,81 @@
+# Instalação do SmartGuard AI
+
+> Documento atualizado a cada fase. O instalador automático faz parte da fase 11. Até lá, use a instalação manual abaixo.
+
+## Requisitos
+
+| | Mínimo | Recomendado |
+|---|---|---|
+| Sistema | Ubuntu Server 22.04 LTS | Ubuntu Server 24.04 LTS |
+| Processador | 4 núcleos com AVX2 | 8 núcleos ou mais |
+| Memória | 8 GB | 16 GB ou mais |
+| Placa de vídeo | Não obrigatória | NVIDIA com 6 GB ou mais |
+| Disco do sistema | 40 GB SSD | 120 GB SSD |
+| Disco de gravações | HD próprio para vigilância | Um disco separado do sistema |
+
+**Quanto disco é preciso?** Multiplique a taxa da câmera em Mbps por 10,8 para obter GB por dia. Uma câmera de 4 Mbps ocupa cerca de 43 GB por dia. Oito câmeras iguais por 15 dias ocupam cerca de 5,2 TB.
+
+## Instalação manual
+
+1. Instale o Docker seguindo [docs.docker.com/engine/install/ubuntu](https://docs.docker.com/engine/install/ubuntu/).
+2. Baixe o projeto e entre na pasta `smartguard-ai`.
+3. Copie o arquivo de exemplo e preencha as quatro chaves obrigatórias. Gere cada uma com `openssl rand -hex 32`:
+
+   ```bash
+   cp .env.example .env
+   nano .env
+   ```
+
+4. Suba o sistema. A primeira vez leva alguns minutos:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+5. Veja o código do primeiro acesso:
+
+   ```bash
+   docker compose exec api python -m backend.cli setup-code
+   ```
+
+6. Abra `https://IP-DO-SERVIDOR` no navegador e siga o assistente. Ele cria o administrador. Não existe usuário nem senha de fábrica.
+
+O navegador avisa que o certificado é desconhecido. Ele foi criado por este servidor, e a conexão é criptografada mesmo assim. Para incluir o endereço usado no certificado, preencha `SMARTGUARD_HOSTNAMES` antes de subir.
+
+## Configurações do arquivo `.env`
+
+| Variável | Para que serve | Padrão |
+|---|---|---|
+| `SMARTGUARD_SECRET_KEY` | Protege senhas de câmeras e tokens guardados. **Guarde uma cópia:** sem ela um backup não abre essas senhas | obrigatória |
+| `POSTGRES_PASSWORD` | Senha interna do banco | obrigatória |
+| `MQTT_PASSWORD` | Senha interna da mensageria | obrigatória |
+| `MQTT_HA_PASSWORD` | Senha que você digita no Home Assistant, com o usuário `homeassistant` | obrigatória |
+| `SMARTGUARD_SETUP_CODE` | Código do primeiro acesso, se quiser escolher | gerado |
+| `SMARTGUARD_TIMEZONE` | Fuso inicial. Depois se muda pelo painel | `America/Sao_Paulo` |
+| `SMARTGUARD_HOSTNAMES` | Endereços do painel incluídos no certificado, separados por vírgula | vazio |
+| `SMARTGUARD_DATA_PATH` | Pasta das gravações, de preferência em outro disco | volume do Docker |
+| `SMARTGUARD_HTTP_PORT`, `SMARTGUARD_HTTPS_PORT` | Portas do painel | `80`, `443` |
+| `SMARTGUARD_WEBRTC_PORT` | Porta do vídeo ao vivo | `8555` |
+| `SMARTGUARD_MQTT_PORT` | Porta usada pelo Home Assistant | `1883` |
+| `SMARTGUARD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
+
+Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do sistema: `sudo chown -R 10001:10001 /caminho/da/pasta`.
+
+## Acesso ao painel
+
+| Situação | O que fazer |
+|---|---|
+| Esqueci a senha e há outro administrador | Ele cria uma senha provisória em Configurações, aba Usuários |
+| Ninguém consegue entrar | `docker compose exec api python -m backend.cli reset-password USUARIO` |
+| Muitas tentativas erradas | A espera aparece na tela e termina sozinha em até 15 minutos |
+
+## Problemas comuns
+
+| Sintoma | Causa provável | Solução |
+|---|---|---|
+| `Preencha POSTGRES_PASSWORD no arquivo .env` | O `.env` não foi preenchido | Refaça o passo 3 |
+| `port is already allocated` | Outro programa usa a porta 80 ou 443 | Mude `SMARTGUARD_HTTP_PORT` e `SMARTGUARD_HTTPS_PORT` |
+| `Sem permissão para gravar em /data` | A pasta de gravações é de outro usuário | Rode o `chown` indicado acima |
+| "O sistema está iniciando" | A API ainda está subindo ou parou | Aguarde 20 s e veja `docker compose ps` e `docker compose logs api` |
+
+**Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

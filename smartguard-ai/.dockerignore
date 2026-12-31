@@ -1,0 +1,11 @@
+*
+!backend/**
+!frontend/**
+!docker/nginx/**
+!models/manifest*.json
+!alembic.ini
+!pyproject.toml
+!uv.lock
+**/__pycache__
+frontend/node_modules
+frontend/dist

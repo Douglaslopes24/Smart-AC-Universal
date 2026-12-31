@@ -1,0 +1,65 @@
+[project]
+name = "smartguard-ai"
+version = "0.1.0"
+description = "Plataforma inteligente de monitoramento por vídeo, análise de comportamento e segurança ambiental"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.170,<0.200",
+    "uvicorn[standard]>=0.58,<1",
+    "sqlalchemy[asyncio]>=2.1.10,<2.2",
+    "asyncpg>=0.32,<0.40",
+    "alembic>=1.20,<2",
+    "redis>=8.2,<9",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "argon2-cffi>=25.1,<26",
+    "cryptography>=51,<53",
+    "httpx>=0.29,<0.30",
+    "psutil>=7.2,<8",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.5,<2",
+    "ruff>=0.17,<0.18",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-q --strict-markers"
+markers = [
+    "integration: precisa de PostgreSQL e Redis",
+    "media: precisa de FFmpeg",
+    "model: precisa dos pesos dos modelos de IA",
+]
+
+[tool.ruff]
+line-length = 116
+target-version = "py312"
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "S", "RUF", "PTH", "SIM"]
+ignore = [
+    "RUF001", "RUF002", "RUF003", # acentuação do português
+    "S101",                        # assert em testes
+    "B008",                        # Depends() do FastAPI em argumentos padrão
+    "RUF012",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "ASYNC"]
+"scripts/**" = ["S", "ASYNC"]
+"backend/database/migrations/versions/**" = ["E501"]
