@@ -17,7 +17,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | Fase | Assunto | Situação |
 |---|---|---|
 | 1 | Infraestrutura, Docker, banco e backend | **Concluída** |
-| 2 | Câmeras, RTSP, ONVIF e visualização | Pendente |
+| 2 | Câmeras, RTSP, ONVIF e visualização | **Concluída com vídeo simulado** |
 | 3 | Gravação contínua e de eventos | Pendente |
 | 4 | Detecção e rastreamento | Pendente |
 | 5 | Zonas inteligentes e comportamento | Pendente |
@@ -59,3 +59,25 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | Recuperação após falhas | Testado | Cada serviço morto com `kill -9`: volta em 1 a 16 s. Queda de tudo ao mesmo tempo: 17 s |
 
 Testes: 49 no backend, 12 no painel, 6 de ponta a ponta no navegador e 8 cenários de queda.
+
+## Fase 2: câmeras, RTSP, ONVIF e visualização
+
+Não havia câmera nem gravador reais neste ambiente. Os testes usaram um vídeo real de vigilância retransmitido por RTSP com usuário e senha, e um gravador ONVIF simulado. **Falta validar com equipamentos físicos**, principalmente os endereços de cada marca.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Cadastro por endereço RTSP | Simulado | Navegador real: senha errada, senha certa, foto do teste, câmera salva e vídeo andando |
+| Cadastro pela marca (DVR, NVR e câmera IP) | Simulado | Seis marcas. Foto de cada canal antes de salvar. Troca de IP e senha em um lugar só |
+| Busca na rede com ONVIF | Simulado | Multicast e varredura por faixa. Funciona com relógio e IP errados no equipamento |
+| Teste de conexão | Simulado | Resolução, quadros por segundo e taxa medidos, com o motivo da falha em palavras |
+| Vídeo ao vivo | Simulado | Quadros contados no navegador em computador, tablet e celular |
+| Principal e secundário | Simulado | Grade usa o secundário, a tela da câmera usa o principal, com troca manual |
+| Câmera fora do ar e volta | Simulado | Equipamento desligado e religado: aviso na tela, histórico e vídeo voltam sozinhos |
+| Ambientes, ordem, renomear, excluir, desativar | Testado | API e navegador |
+| Senhas de câmera criptografadas | Testado | Nenhuma resposta, auditoria ou log contém a senha |
+| Acesso ao vídeo protegido | Testado | Sem sessão, sem permissão ou vindo de outro site: recusado |
+| Simulador incluído | Testado | `docker compose --profile simulacao up -d`, com selo "Simulação" no painel |
+| Vídeo H.265 no navegador | Pronto, falta validar | Depende do aparelho. Sem suporte, o painel troca de stream ou mostra fotos |
+| Configuração de IA por câmera | Pendente | Entra na fase 4, junto com a análise |
+
+Testes: 103 no backend, 17 no painel, 11 de ponta a ponta no navegador e 10 cenários de queda.

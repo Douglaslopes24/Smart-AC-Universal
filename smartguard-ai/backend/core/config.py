@@ -33,6 +33,8 @@ class Settings(BaseSettings):
 
     go2rtc_api_url: str = "http://go2rtc:1984"
     go2rtc_rtsp_url: str = "rtsp://go2rtc:8554"
+    # Conversa com o serviço de descoberta, que fica em outra rede, por um arquivo de socket.
+    discovery_socket: Path = Path("/run/smartguard/discovery.sock")
     mqtt_host: str = "mqtt"
     mqtt_port: int = 1883
 

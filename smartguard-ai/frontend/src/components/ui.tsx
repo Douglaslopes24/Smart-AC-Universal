@@ -221,7 +221,7 @@ export function Panel({
   children: ReactNode
 }) {
   return (
-    <section className={cx('rounded-card border border-line bg-panel p-4 sm:p-5', className)}>
+    <section className={cx('min-w-0 rounded-card border border-line bg-panel p-4 sm:p-5', className)}>
       {(title || actions) && (
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>

@@ -75,13 +75,14 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 | Serviço | Única responsabilidade | Não faz |
 |---|---|---|
 | `go2rtc` | Conectar nas câmeras e redistribuir o vídeo | Não grava nem analisa |
+| `cameras` | Manter o go2rtc igual ao cadastro, vigiar a conexão e medir cada câmera | Não abre vídeo para as telas |
 | `recorder` | Gravar, montar clipes, aplicar retenção, proteger o disco | Não decide o que é suspeito |
 | `vision` | Decodificar, detectar objetos e rastrear | Não interpreta comportamento |
 | `engine` | Zonas, comportamento, risco e incidentes | Não lê vídeo |
 | `notifier` | Entregar alertas e repetir em caso de falha | Não decide o que alertar além das regras salvas |
 | `integrations` | MQTT, Home Assistant, sensores e Frigate | Não altera incidentes diretamente |
-| `monitor` | Medir servidor, serviços e câmeras | Não reinicia câmeras à força |
-| `discovery` | Procurar equipamentos ONVIF na rede | Só roda quando solicitado |
+| `monitor` | Medir o servidor e vigiar os serviços | Não reinicia nada à força |
+| `discovery` | Procurar equipamentos na rede e consultar por ONVIF | Só procura quando solicitado. Não acessa banco nem Redis |
 | `api` | Regras de acesso, configuração e consultas | Nunca processa vídeo |
 | `web` | HTTPS, painel, entrega de arquivos e proxy do ao vivo | Não contém regra de negócio |
 
@@ -99,7 +100,13 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 
 **Vídeo ao vivo**
 
-O navegador nunca fala com a câmera nem com a API do go2rtc diretamente. O `web` consulta a `api` (`auth_request`) a cada conexão e só libera as rotas de reprodução. As rotas de configuração do go2rtc não são expostas, porque permitiriam executar comandos no servidor.
+O navegador nunca fala com a câmera nem com a API do go2rtc diretamente. Ele abre um WebSocket em `/live/<câmera>/<main|sub>` e o `web` pergunta à `api` (`auth_request`) se aquela sessão pode ver aquela câmera. A resposta traz o nome interno do stream, e só ele é repassado ao go2rtc: o que o navegador tentar acrescentar no endereço é descartado. As rotas de configuração do go2rtc não são expostas, porque permitiriam alcançar outros endereços a partir do servidor.
+
+O vídeo chega em pedaços de MP4, sem recodificar, e é montado pelo próprio navegador (Media Source). Não há WebRTC, portanto nenhuma porta extra fica aberta e o vídeo funciona pela mesma conexão HTTPS, inclusive em VPN. Se o navegador não abre o formato da câmera (H.265 em alguns aparelhos), o painel usa o outro stream e, em último caso, uma foto a cada 10 segundos, sempre avisando.
+
+**Situação das câmeras**
+
+A cada 5 segundos o serviço `cameras` compara o cadastro com o go2rtc e corrige o que estiver diferente. Câmera em uso está no ar se os bytes continuam chegando; câmera ociosa recebe um teste leve a cada 30 segundos. Uma falha isolada pede confirmação antes de virar queda. Com senha errada, a nova tentativa só acontece depois de 5 minutos, porque insistir bloquearia o acesso no equipamento.
 
 ## 6. Decisões de arquitetura
 
@@ -131,7 +138,7 @@ O `vision` carrega modelos ONNX descritos por um manifesto (família, tamanho, c
 Escalar um muro ou mexer em uma fechadura não é visível para um detector de objetos. Esses eventos vêm de um módulo próprio, com estado `experimental` até haver validação com vídeos da instalação. Um evento experimental nunca gera incidente crítico sozinho e aparece identificado na tela.
 
 ### 6.8 Descoberta ONVIF na rede do host
-A busca ONVIF usa multicast, que não atravessa a rede interna do Docker. Somente o serviço `discovery` usa a rede do host. Há também busca por faixa de IP, que funciona em redes separadas (VLAN).
+A busca ONVIF usa multicast, que não atravessa a rede interna do Docker. Somente o serviço `discovery` usa a rede do host. Ele não abre porta nenhuma: atende a `api` por um arquivo de socket em um volume compartilhado, e não recebe a senha do banco nem a chave mestra. Há também busca por faixa de IP, que funciona em redes separadas (VLAN).
 
 ### 6.9 Máscara de privacidade aplicada na origem
 Esconder uma área só no navegador não protege: o vídeo original continuaria acessível. Quando a câmera tem máscara, o vídeo é mascarado antes de chegar ao gravador e às telas.
@@ -141,7 +148,7 @@ Esconder uma área só no navegador não protege: o vídeo original continuaria 
 | Grupo | Tabelas |
 |---|---|
 | Acesso | `users`, `sessions`, `audit_logs` |
-| Configuração | `settings`, `environments`, `devices`, `cameras`, `camera_streams`, `zones`, `privacy_masks` |
+| Configuração | `settings`, `environments`, `devices`, `cameras`, `zones`, `privacy_masks` |
 | Percepção | `tracks`, `detections` |
 | Decisão | `behavior_events`, `incidents`, `risk_history`, `risk_rules` |
 | Evidência | `recordings`, `clips`, `snapshots` |
@@ -155,6 +162,7 @@ Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre 
 | Canal Redis | Tipo | Conteúdo |
 |---|---|---|
 | `sg:events` | pub/sub | Avisos para o painel: `{type, ts, data}` |
+| `sg:cameras` | hash | Situação de cada câmera, renovada pelo serviço `cameras`. Sem renovação por 60 s vira "sem informação" |
 | `sg:tracks` | stream | Rastros produzidos pelo `vision` |
 | `sg:evidence` | stream | Pedidos de foto e clipe para o `recorder` |
 | `sg:heartbeat:<serviço>` | chave com validade | Sinal de vida de cada processo |
@@ -166,7 +174,8 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 
 - Senhas com Argon2id. Senhas de câmeras e tokens de integrações criptografados no banco (AES via Fernet) com chave derivada de `SMARTGUARD_SECRET_KEY`.
 - A API nunca devolve senha ou token ao navegador, só informa se está configurado.
-- Endereços de câmera aceitam apenas esquemas de rede conhecidos. `exec:` e semelhantes são recusados.
+- Endereços de câmera aceitam apenas `rtsp`, `rtsps`, `http` e `https`. `exec:` e semelhantes são recusados, assim como endereços do próprio servidor e dos serviços internos.
+- O nome do stream no go2rtc muda quando o endereço ou a senha muda. Quem estava usando o antigo é desconectado.
 - Somente o serviço `web` publica porta para uso das pessoas. Câmeras, banco, Redis e go2rtc ficam na rede interna.
 - Acesso remoto por VPN (WireGuard), sem abrir portas das câmeras.
 - Bloqueio progressivo de tentativas de login, proteção CSRF e auditoria de ações administrativas.

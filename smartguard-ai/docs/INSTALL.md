@@ -42,6 +42,33 @@
 
 O navegador avisa que o certificado é desconhecido. Ele foi criado por este servidor, e a conexão é criptografada mesmo assim. Para incluir o endereço usado no certificado, preencha `SMARTGUARD_HOSTNAMES` antes de subir.
 
+## Cadastrar câmeras
+
+Em **Configurações, Câmeras, Adicionar câmera** há três caminhos:
+
+| Caminho | Quando usar |
+|---|---|
+| Procurar na rede | O servidor está na mesma rede das câmeras. Para outra rede, informe a faixa, como `192.168.10.0/24` |
+| Pela marca | Você sabe o IP, o usuário e a senha. O sistema monta o endereço e mostra uma foto de cada canal |
+| Pelo endereço RTSP | Você já tem o endereço do vídeo |
+
+Dicas que evitam problemas:
+
+- Dê um **IP fixo** a cada câmera no roteador. Se o IP mudar, a câmera sai do ar.
+- Crie no equipamento um **usuário só para o SmartGuard**, com permissão apenas de visualização.
+- Use **H.264** no stream secundário, com resolução próxima de 640 × 360 e 10 a 15 quadros por segundo. Ele é usado na grade e na análise.
+- Se a câmera parar depois de várias tentativas com senha errada, ela bloqueou o acesso por alguns minutos. Espere e corrija a senha.
+
+### Experimentar sem câmera
+
+O sistema traz um simulador. Tudo o que vem dele leva o selo **Simulação** no painel.
+
+```bash
+docker compose --profile simulacao up -d
+```
+
+Cadastre pelo endereço `rtsp://simulador:8554/teste`, com o usuário `simulador` e sem senha. Para usar um vídeo seu, copie um arquivo MP4 em H.264 para `config/simulador/videos` e use `rtsp://simulador:8554/video/NOME.mp4`. Para desligar: `docker compose stop simulador`.
+
 ## Configurações do arquivo `.env`
 
 | Variável | Para que serve | Padrão |
@@ -55,8 +82,8 @@ O navegador avisa que o certificado é desconhecido. Ele foi criado por este ser
 | `SMARTGUARD_HOSTNAMES` | Endereços do painel incluídos no certificado, separados por vírgula | vazio |
 | `SMARTGUARD_DATA_PATH` | Pasta das gravações, de preferência em outro disco | volume do Docker |
 | `SMARTGUARD_HTTP_PORT`, `SMARTGUARD_HTTPS_PORT` | Portas do painel | `80`, `443` |
-| `SMARTGUARD_WEBRTC_PORT` | Porta do vídeo ao vivo | `8555` |
 | `SMARTGUARD_MQTT_PORT` | Porta usada pelo Home Assistant | `1883` |
+| `SMARTGUARD_SIMULATOR_PASSWORD`, `SMARTGUARD_SIMULATOR_VIDEOS` | Senha e pasta de vídeos do simulador, que só sobe quando pedido | sem senha, `config/simulador/videos` |
 | `SMARTGUARD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
 
 Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do sistema: `sudo chown -R 10001:10001 /caminho/da/pasta`.
@@ -77,5 +104,16 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | `port is already allocated` | Outro programa usa a porta 80 ou 443 | Mude `SMARTGUARD_HTTP_PORT` e `SMARTGUARD_HTTPS_PORT` |
 | `Sem permissão para gravar em /data` | A pasta de gravações é de outro usuário | Rode o `chown` indicado acima |
 | "O sistema está iniciando" | A API ainda está subindo ou parou | Aguarde 20 s e veja `docker compose ps` e `docker compose logs api` |
+
+### Câmeras
+
+| O painel mostra | O que verificar |
+|---|---|
+| Usuário ou senha incorretos | Teste a mesma conta no aplicativo do fabricante. Em Hikvision e Intelbras, o usuário ONVIF pode ser separado |
+| O equipamento recusou a conexão | O RTSP está desligado ou em outra porta |
+| Este endereço de vídeo não existe nele | Marca, canal ou caminho errado |
+| Nenhum equipamento neste endereço | IP mudou, câmera sem energia ou cabo solto |
+| Limite de acessos | O equipamento já tem conexões demais. Feche outros programas que usam a câmera |
+| "Este navegador não abre H.265" | Troque o stream secundário para H.264 na câmera |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

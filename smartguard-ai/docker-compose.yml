@@ -8,7 +8,7 @@ x-common: &common
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
 
-x-backend: &backend
+x-python: &python
   <<: *common
   image: smartguard/backend:${SMARTGUARD_VERSION:-local}
   # A imagem é uma só. O serviço "init" a constrói e os outros usam a mesma.
@@ -17,7 +17,10 @@ x-backend: &backend
   read_only: true
   tmpfs: ["/tmp:size=256m"]
   cap_drop: ["ALL"]
-  environment: &backend-env
+
+x-backend: &backend
+  <<: *python
+  environment:
     SMARTGUARD_SECRET_KEY: ${SMARTGUARD_SECRET_KEY:?Execute o instalador ou preencha SMARTGUARD_SECRET_KEY no arquivo .env}
     SMARTGUARD_SETUP_CODE: ${SMARTGUARD_SETUP_CODE:-}
     SMARTGUARD_DATABASE_URL: postgresql://smartguard:${POSTGRES_PASSWORD:?Preencha POSTGRES_PASSWORD no arquivo .env}@postgres:5432/smartguard
@@ -26,7 +29,7 @@ x-backend: &backend
     SMARTGUARD_LOG_LEVEL: ${SMARTGUARD_LOG_LEVEL:-INFO}
     SMARTGUARD_HOSTNAMES: ${SMARTGUARD_HOSTNAMES:-}
   networks: [data, core]
-  depends_on: &backend-deps
+  depends_on:
     init: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
 
@@ -46,7 +49,7 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "backend.api.app"]
-    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data", "run:/run/smartguard"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=4)"]
       interval: 10s
@@ -57,9 +60,39 @@ services:
   monitor:
     <<: *backend
     command: ["python", "-m", "backend.workers", "monitor"]
-    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro", "run:/run/smartguard"]
     healthcheck:
       test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "monitor"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Mantém o go2rtc igual ao cadastro e vigia a conexão de cada câmera.
+  cameras:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "cameras"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "cameras"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Procura câmeras. Usa a rede do host porque o multicast do ONVIF não entra na rede do Docker.
+  # Não abre nenhuma porta: só atende pelo arquivo de socket no volume "run". Também não recebe
+  # a senha do banco nem a chave mestra, porque não precisa delas.
+  discovery:
+    <<: *python
+    command: ["python", "-m", "backend.cameras.discovery_server"]
+    network_mode: host
+    environment:
+      SMARTGUARD_LOG_LEVEL: ${SMARTGUARD_LOG_LEVEL:-INFO}
+    volumes: ["run:/run/smartguard"]
+    depends_on:
+      init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cameras.discovery_server", "--check"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -125,9 +158,6 @@ services:
     image: alexxit/go2rtc:1.11.0
     volumes: ["./config/go2rtc:/config:ro"]
     networks: [core]
-    ports:
-      - "${SMARTGUARD_WEBRTC_PORT:-8555}:8555/tcp"
-      - "${SMARTGUARD_WEBRTC_PORT:-8555}:8555/udp"
 
   mqtt:
     <<: *common
@@ -148,6 +178,20 @@ services:
     networks: [core]
     ports: ["${SMARTGUARD_MQTT_PORT:-1883}:1883"]
 
+  # Câmeras de mentira, para conhecer o sistema sem equipamento. Só sobe quando pedido:
+  #   docker compose --profile simulacao up -d
+  simulador:
+    <<: *common
+    image: bluenviron/mediamtx:1.23.0-ffmpeg
+    profiles: ["simulacao"]
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: ${SMARTGUARD_SIMULATOR_USER:-simulador}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${SMARTGUARD_SIMULATOR_PASSWORD:-}
+    volumes:
+      - "./config/simulador/mediamtx.yml:/mediamtx.yml:ro"
+      - "${SMARTGUARD_SIMULATOR_VIDEOS:-./config/simulador/videos}:/videos:ro"
+    networks: [core]
+
 networks:
   # Banco e Redis: sem saída para a internet e sem acesso a partir da rede local.
   data: { internal: true }
@@ -156,6 +200,7 @@ networks:
 volumes:
   data:
   certs:
+  run:
   postgres:
   redis:
   mqtt:

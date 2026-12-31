@@ -17,6 +17,11 @@ const SystemPage = lazy(() => import('@/features/system/SystemPage').then((m) =>
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').then((m) => ({ default: m.GeneralSection })))
 const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
+const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
+const CameraPage = lazy(() => import('@/features/cameras/CameraPage').then((m) => ({ default: m.CameraPage })))
+const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
+const AddCameraPage = lazy(() => import('@/features/settings/cameras/AddCameraPage').then((m) => ({ default: m.AddCameraPage })))
+const EditCameraPage = lazy(() => import('@/features/settings/cameras/EditCameraPage').then((m) => ({ default: m.EditCameraPage })))
 const AccountPage = lazy(() => import('@/features/account/AccountPage').then((m) => ({ default: m.AccountPage })))
 
 function PageError() {
@@ -44,12 +49,17 @@ const router = createBrowserRouter([
         errorElement: <PageError />,
         children: [
           { index: true, element: <DashboardPage /> },
+          { path: 'cameras', element: <CamerasPage /> },
+          { path: 'cameras/:id', element: <CameraPage /> },
           { path: 'sistema', element: <SystemPage /> },
           {
             path: 'configuracoes',
             element: <SettingsPage />,
             children: [
-              { index: true, element: <Navigate to="local" replace /> },
+              { index: true, element: <Navigate to="cameras" replace /> },
+              { path: 'cameras', element: <CamerasSection /> },
+              { path: 'cameras/nova', element: <AddCameraPage /> },
+              { path: 'cameras/:id', element: <EditCameraPage /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },
             ],

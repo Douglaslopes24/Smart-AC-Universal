@@ -27,6 +27,8 @@ LABELS = {
     "postgres": "Banco de dados",
     "redis": "Mensagens internas",
     "go2rtc": "Central de vídeo",
+    "cameras": "Vigia das câmeras",
+    "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }
 _METRICS_SECONDS = 3
@@ -76,12 +78,15 @@ class MonitorWorker(Worker):
             await self.bus.append(METRICS_HISTORY, point, maxlen=_HISTORY_POINTS)
 
     async def check_services(self) -> None:
-        postgres, go2rtc, mqtt = await asyncio.gather(self._postgres(), self._go2rtc(), self._mqtt())
+        postgres, go2rtc, mqtt, discovery = await asyncio.gather(
+            self._postgres(), self._go2rtc(), self._mqtt(), self._discovery()
+        )
         found: dict[str, tuple[bool, str | None]] = {
             "postgres": postgres,
             "redis": (True, None),
             "go2rtc": go2rtc,
             "mqtt": mqtt,
+            "discovery": discovery,
         }
         for name, beat in (await read_heartbeats(self.redis)).items():
             found[name] = (beat is not None, str(beat["version"]) if beat else None)
@@ -124,6 +129,15 @@ class MonitorWorker(Worker):
             response = await self.http.get(f"{self.settings.go2rtc_api_url}/api")
             response.raise_for_status()
             return True, response.json().get("version")
+        except (httpx.HTTPError, ValueError):
+            return False, None
+
+    async def _discovery(self) -> tuple[bool, str | None]:
+        # Fica na rede do host, sem acesso ao Redis: responde só pelo arquivo de socket.
+        transport = httpx.AsyncHTTPTransport(uds=str(self.settings.discovery_socket))
+        try:
+            async with httpx.AsyncClient(transport=transport, timeout=3) as client:
+                return True, (await client.get("http://discovery/health")).json().get("version")
         except (httpx.HTTPError, ValueError):
             return False, None
 

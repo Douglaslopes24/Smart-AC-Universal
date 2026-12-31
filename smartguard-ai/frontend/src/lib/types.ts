@@ -100,3 +100,122 @@ export interface LoginSession {
   user_agent: string | null
   current: boolean
 }
+
+// ---------------------------------------------------------------- câmeras
+
+export type StreamKind = 'main' | 'sub'
+export type CameraState = 'online' | 'offline' | 'connecting' | 'unknown' | 'disabled'
+
+export interface StreamInfo {
+  codec: string
+  width: number
+  height: number
+  fps: number | null
+  kbps: number | null
+  audio: string | null
+}
+
+export interface CameraStatus {
+  status: CameraState
+  since: string | null
+  code: string | null
+  reason: string | null
+  kbps: number | null
+}
+
+export interface Camera {
+  id: string
+  name: string
+  environment_id: string | null
+  device_id: string | null
+  channel: number | null
+  position: number
+  enabled: boolean
+  is_simulation: boolean
+  manufacturer: string | null
+  model: string | null
+  streams: Partial<Record<StreamKind, StreamInfo>>
+  has_sub: boolean
+  status: CameraStatus
+}
+
+export interface CameraSource {
+  main_url: string | null
+  sub_url: string | null
+  username: string
+  has_password: boolean
+}
+
+export interface CameraStatusEvent {
+  id: number
+  at: string
+  status: 'online' | 'offline'
+  reason: string | null
+}
+
+export interface Environment {
+  id: string
+  name: string
+  position: number
+  cameras: number
+}
+
+export interface Brand {
+  key: string
+  label: string
+  hint: string
+}
+
+export interface Device {
+  id: string
+  name: string
+  brand: string
+  host: string
+  rtsp_port: number
+  username: string
+  channels: number
+  has_password: boolean
+  cameras: number
+}
+
+export interface StreamTest {
+  ok: boolean
+  code?: string | null
+  message?: string | null
+  info?: StreamInfo | null
+  image?: string | null
+}
+
+export interface FoundDevice {
+  host: string
+  name: string
+  model: string
+  onvif_port: number | null
+  onvif_path: string
+  rtsp_port: number | null
+  brand: string
+  known: boolean
+}
+
+export interface NetworkScan {
+  networks: string[]
+  seconds: number
+  devices: FoundDevice[]
+}
+
+export interface OnvifChannel {
+  number: number
+  name: string
+  main_url: string
+  sub_url: string | null
+  main: { codec: string; width: number; height: number; fps: number | null }
+  sub: { codec: string; width: number; height: number; fps: number | null } | null
+}
+
+export interface OnvifDevice {
+  manufacturer: string
+  model: string
+  firmware: string
+  port: number
+  channels: OnvifChannel[]
+}

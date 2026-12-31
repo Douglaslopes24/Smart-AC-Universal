@@ -50,8 +50,8 @@ def services() -> Iterator[dict[str, str]]:
             port, name = _free_port(), f"{CONTAINER_PREFIX}-pg"
             _docker(
                 "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=test", "-e", "POSTGRES_USER=test",
-                "-e", "POSTGRES_DB=test", "-p", f"127.0.0.1:{port}:5432", "--tmpfs", "/var/lib/postgresql/data",
-                "postgres:16-alpine", "-c", "fsync=off", "-c", "full_page_writes=off",
+                "-e", "POSTGRES_DB=test", "-p", f"127.0.0.1:{port}:5432", "--tmpfs", "/var/lib/postgresql",
+                "postgres:18-alpine", "-c", "fsync=off", "-c", "full_page_writes=off",
             )  # fmt: skip
             started.append(name)
             # Conexão por TCP: durante a criação do banco, a imagem só atende pelo socket local.
@@ -66,7 +66,7 @@ def services() -> Iterator[dict[str, str]]:
             urls["database"] = f"postgresql://test:test@127.0.0.1:{port}/test"
         if not urls["redis"]:
             port, name = _free_port(), f"{CONTAINER_PREFIX}-redis"
-            _docker("run", "-d", "--rm", "--name", name, "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine")
+            _docker("run", "-d", "--rm", "--name", name, "-p", f"127.0.0.1:{port}:6379", "redis:8-alpine")
             started.append(name)
             _wait(
                 lambda: (

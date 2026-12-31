@@ -6,6 +6,7 @@ const roles: Record<string, string> = { admin: 'administrador', operator: 'opera
 export function describeAudit({ action, username, details }: AuditEntry): string {
   const who = username ?? 'Sistema'
   const target = typeof details.username === 'string' ? details.username : 'um usuário'
+  const name = `"${typeof details.name === 'string' ? details.name : ''}"`
   switch (action) {
     case 'setup.completed':
       return `${who} fez a configuração inicial`
@@ -29,6 +30,26 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} excluiu o usuário ${target}`
     case 'settings.updated':
       return `${who} alterou as configurações`
+    case 'camera.created':
+      return `${who} cadastrou a câmera ${name}`
+    case 'camera.updated':
+      return `${who} alterou a câmera ${name}`
+    case 'camera.deleted':
+      return `${who} excluiu a câmera ${name}`
+    case 'device.created':
+      return `${who} cadastrou o equipamento ${name} com ${details.cameras === 1 ? '1 câmera' : `${details.cameras} câmeras`}`
+    case 'device.updated':
+      return `${who} alterou o equipamento ${name}`
+    case 'device.deleted':
+      return `${who} excluiu o equipamento ${name}`
+    case 'environment.created':
+      return `${who} criou o ambiente ${name}`
+    case 'environment.updated':
+      return `${who} renomeou o ambiente ${name}`
+    case 'environment.deleted':
+      return `${who} excluiu o ambiente ${name}`
+    case 'network.scanned':
+      return `${who} procurou câmeras na rede`
     default:
       return `${who}: ${action}`
   }

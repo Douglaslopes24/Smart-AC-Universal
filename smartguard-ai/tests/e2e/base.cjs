@@ -46,7 +46,9 @@ async function login(page, { username, password } = OWNER) {
 
 /** Página que rola para o lado no celular é defeito. */
 async function assertFits(page, name) {
-  const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  // Em celular o navegador aumenta "innerWidth" quando o conteúdo não cabe, então a medida é a do aparelho.
+  const { width } = page.viewportSize()
+  const extra = (await page.evaluate(() => document.documentElement.scrollWidth)) - width
   assert.ok(extra <= 0, `${name}: a página passa ${extra} px da largura da tela`)
 }
 
@@ -56,4 +58,40 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
 }
 
-module.exports = { assert, URL_BASE, OWNER, sizes, openBrowser, login, assertFits, shot }
+/** Chama a API com a sessão da página aberta. */
+const call = (page, method, path, body) =>
+  page.evaluate(
+    async ([method, path, body]) => {
+      const { csrf } = await fetch('/api/v1/auth/me').then((r) => r.json())
+      const response = await fetch(`/api/v1${path}`, {
+        method,
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+        body: body && JSON.stringify(body),
+      })
+      return response.status === 204 ? null : response.json()
+    },
+    [method, path, body],
+  )
+
+/** O vídeo precisa andar de verdade: tamanho conhecido e relógio avançando. */
+async function assertPlaying(page, scope = page, seconds = 25) {
+  const video = scope.locator('video').first()
+  await video.waitFor({ state: 'attached' })
+  const read = () => video.evaluate((v) => ({ time: v.currentTime, width: v.videoWidth, state: v.dataset.state, frames: v.getVideoPlaybackQuality().totalVideoFrames }))
+  let first
+  for (let i = 0; i < seconds * 4; i++) {
+    first = await read()
+    if (first.width && first.state === 'playing') break
+    await page.waitForTimeout(250)
+  }
+  assert.ok(first.width && first.state === 'playing', `o vídeo não começou: ${JSON.stringify(first)}`)
+  await page.waitForTimeout(2500)
+  const later = await read()
+  assert.ok(later.time - first.time > 1.2 && later.frames - first.frames > 8, `o vídeo parou: ${JSON.stringify([first, later])}`)
+  return later
+}
+
+/** Conta do simulador de câmeras (perfil "simulacao" do Compose). */
+const CAMERA = { username: 'simulador', password: process.env.SIMULATOR_PASSWORD ?? '' }
+
+module.exports = { assert, URL_BASE, OWNER, CAMERA, sizes, openBrowser, login, assertFits, shot, call, assertPlaying }

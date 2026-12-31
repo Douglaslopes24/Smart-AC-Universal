@@ -48,6 +48,33 @@ server {
     return 503 '{"error":{"code":"unavailable","message":"O sistema está iniciando. Tente de novo em instantes."}}';
   }
 
+  # Vídeo ao vivo. A API confere a sessão e devolve o nome do stream; o que o navegador
+  # mandar além disso é descartado, porque a central de vídeo também aceita comandos.
+  location ~ "^/live/(?<sg_camera>[0-9a-f-]{36})/(?<sg_stream>main|sub)$" {
+    auth_request /autorizar-ao-vivo;
+    auth_request_set $sg_source $upstream_http_x_stream;
+    set $hub http://go2rtc:1984;
+    proxy_pass $hub/api/ws?src=$sg_source;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host go2rtc;
+    proxy_set_header Origin "";
+    proxy_set_header Cookie "";
+    proxy_read_timeout 60s;
+    proxy_buffering off;
+  }
+  location = /autorizar-ao-vivo {
+    internal;
+    proxy_pass $api/api/v1/live/authorize/$sg_camera/$sg_stream;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+  }
+  # Consulta interna do proxy: ninguém precisa dela pelo navegador.
+  location /api/v1/live/ { return 404; }
+
   # Arquivos do painel têm o conteúdo no nome, então podem ficar guardados no navegador.
   location /assets/ {
     include /etc/nginx/conf.d/seguranca.inc;

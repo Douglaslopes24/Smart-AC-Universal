@@ -19,7 +19,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 smartguard \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin smartguard \
- && install -d -o smartguard -g smartguard /data /certs
+ && install -d -o smartguard -g smartguard /data /certs /run/smartguard
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY alembic.ini ./

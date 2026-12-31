@@ -12,7 +12,7 @@ from backend import __version__
 from backend.api import websocket
 from backend.api.deps import client_ip
 from backend.api.errors import install_error_handlers
-from backend.api.routers import auth, health, setup, system, users
+from backend.api.routers import auth, cameras, devices, environments, health, live, setup, system, users
 from backend.auth import setup as first_run
 from backend.core.bus import EventBus, create_redis
 from backend.core.config import Settings, get_settings
@@ -34,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.redis = create_redis(settings.redis_url)
         app.state.bus = EventBus(app.state.redis)
         app.state.hub = websocket.Hub(app.state.bus)
+        app.state.snapshots = cameras.SnapshotCache()
         heartbeat = Heartbeat("api", app.state.redis, watchdog=settings.environment == "production")
         tasks = [asyncio.create_task(app.state.hub.run()), asyncio.create_task(heartbeat.run())]
         async with app.state.db.session() as session:
@@ -81,7 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
         return response
 
-    for module in (health, setup, auth, users, system):
+    for module in (health, setup, auth, users, system, environments, devices, cameras, live):
         app.include_router(module.router)
     app.include_router(websocket.router)
     return app

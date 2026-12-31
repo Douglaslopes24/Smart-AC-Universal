@@ -1,4 +1,4 @@
-import { LayoutDashboard, ServerCog, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Cctv, LayoutDashboard, ServerCog, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 
 export interface NavItem {
   to: string
@@ -10,6 +10,7 @@ export interface NavItem {
 /** Só entram aqui páginas que já funcionam. A ordem define o que aparece primeiro no celular. */
 export const navigation: NavItem[] = [
   { to: '/', label: 'Painel', icon: LayoutDashboard },
+  { to: '/cameras', label: 'Câmeras', icon: Cctv, permission: 'live.view' },
   { to: '/sistema', label: 'Sistema', icon: ServerCog, permission: 'audit.view' },
   { to: '/configuracoes', label: 'Configurações', icon: SlidersHorizontal, permission: 'settings.manage' },
 ]

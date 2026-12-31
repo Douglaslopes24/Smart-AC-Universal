@@ -7,6 +7,7 @@ from contextlib import suppress
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from starlette.requests import HTTPConnection
 
 from backend.api.deps import Principal, resolve_principal
 from backend.auth.permissions import Permission
@@ -71,14 +72,14 @@ class Hub:
                 client.offer(message)
 
 
-def _origin_allowed(websocket: WebSocket) -> bool:
+def origin_allowed(conn: HTTPConnection) -> bool:
     """Impede que outro site aberto no mesmo navegador use a sessão da pessoa."""
-    origin = websocket.headers.get("origin")
+    origin = conn.headers.get("origin")
     if origin is None:
         return True  # programas, e não navegadores: continuam precisando do cookie
-    if origin in websocket.app.state.settings.allowed_origins:
+    if origin in conn.app.state.settings.allowed_origins:
         return True
-    return urlsplit(origin).netloc == websocket.headers.get("host")
+    return urlsplit(origin).netloc == conn.headers.get("host")
 
 
 async def _principal(websocket: WebSocket) -> Principal | None:
@@ -89,7 +90,7 @@ async def _principal(websocket: WebSocket) -> Principal | None:
 @router.websocket("/api/v1/ws")
 async def events(websocket: WebSocket) -> None:
     await websocket.accept()
-    if not _origin_allowed(websocket):
+    if not origin_allowed(websocket):
         await websocket.close(CLOSE_BAD_ORIGIN)
         return
     principal = await _principal(websocket)

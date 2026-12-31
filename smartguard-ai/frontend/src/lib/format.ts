@@ -55,3 +55,7 @@ export function ago(iso: string, now = Date.now()): string {
   const seconds = (now - new Date(iso).getTime()) / 1000
   return seconds < 45 ? 'agora' : `há ${duration(seconds)}`
 }
+
+/** "18:14" quando foi há menos de um dia, e com a data quando foi antes. */
+export const sinceText = (iso: string, now = Date.now()) =>
+  now - new Date(iso).getTime() < 20 * 3600_000 ? timeOfDay(iso) : dateTime(iso)
