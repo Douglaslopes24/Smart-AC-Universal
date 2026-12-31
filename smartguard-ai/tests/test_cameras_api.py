@@ -6,9 +6,10 @@ import json
 import pytest
 from sqlalchemy import func, select, update
 
-from backend.cameras import media, state
+from backend.cameras import media
 from backend.cameras.go2rtc import CameraUnreachableError, StreamState
 from backend.cameras.media import StreamInfo
+from backend.cameras.state import board
 from backend.cameras.supervisor import CameraSupervisor
 from backend.core.clock import utcnow
 from backend.database.models import AuditLog, Camera, CameraStatusEvent, Device
@@ -260,7 +261,7 @@ async def test_supervisor_follows_the_registry(app, admin, supervisor):
     supervisor.reload.set()
     await _settle(supervisor)
     assert supervisor.hub.urls == {}
-    assert await state.read_all(app.state.redis) == {}
+    assert await board.read_all(app.state.redis) == {}
 
 
 async def test_drop_and_return_are_recorded_and_announced(app, admin, supervisor):
@@ -315,7 +316,7 @@ async def test_restart_of_the_service_is_not_a_drop(app, admin, supervisor, sett
 async def test_status_without_news_becomes_unknown(app, admin, supervisor, monkeypatch):
     camera = await _add(admin)
     await _settle(supervisor)
-    monkeypatch.setattr(state, "_FRESH_SECONDS", -1)
+    monkeypatch.setattr("backend.core.board.FRESH_SECONDS", -1)
     assert (await admin.get(f"/api/v1/cameras/{camera['id']}")).json()["status"]["status"] == "unknown"
 
 

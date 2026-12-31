@@ -60,7 +60,7 @@ test('usuário novo troca a senha provisória e só vê o que o perfil permite',
     await admin.page.getByRole('button', { name: 'Novo usuário' }).click()
     await admin.page.getByLabel('Nome', { exact: true }).fill('Visita de teste')
     await admin.page.getByLabel('Usuário', { exact: true }).fill(username)
-    await admin.page.getByLabel('Senha provisória').fill('provisoria-123')
+    await admin.page.getByLabel('Senha provisória', { exact: true }).fill('provisoria-123')
     await admin.page.getByRole('button', { name: 'Criar usuário' }).click()
     await admin.page.getByText(`${username}, visualizador`).waitFor()
 

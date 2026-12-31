@@ -6,6 +6,7 @@ import sys
 WORKERS = {
     "monitor": ("backend.workers.monitor", "MonitorWorker"),
     "cameras": ("backend.cameras.supervisor", "CameraSupervisor"),
+    "recorder": ("backend.recorder.worker", "RecorderWorker"),
 }
 
 

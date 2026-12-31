@@ -37,7 +37,7 @@ def initialize(args: argparse.Namespace) -> int:
     """Roda antes dos outros serviços: pastas, certificados e banco. Pode ser repetido sem efeito colateral."""
     settings = get_settings()
     setup_logging("init", settings.log_level, settings.log_format)
-    for folder in (settings.recordings_dir, settings.clips_dir, settings.snapshots_dir, settings.exports_dir):
+    for folder in (settings.recordings_dir, settings.clips_dir, settings.snapshots_dir):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except PermissionError:

@@ -95,12 +95,23 @@ def _still_good(certificate: x509.Certificate, hosts: list[str]) -> bool:
     return set(_alt_names(hosts)) <= set(current)
 
 
+def _share_with_proxy(key_path: Path) -> None:
+    """O proxy roda sem privilégios e lê a chave pelo grupo."""
+    if key_path.stat().st_mode & 0o040:
+        return
+    try:
+        key_path.chmod(0o640)
+    except PermissionError:
+        logger.error("O proxy não consegue ler %s. Execute: chown 10001:10001 nesse arquivo", key_path)
+
+
 def ensure_certificates(directory: Path, extra_hosts: list[str]) -> bool:
     """Garante um certificado válido. Devolve ``True`` quando um novo foi emitido."""
     directory.mkdir(parents=True, exist_ok=True)
     hosts = list(dict.fromkeys([*DEFAULT_HOSTS, *(h.strip() for h in extra_hosts if h.strip())]))
     cert_path, key_path = directory / "server.crt", directory / "server.key"
     if cert_path.exists() and key_path.exists():
+        _share_with_proxy(key_path)
         current = x509.load_pem_x509_certificates(cert_path.read_bytes())[0]
         issued_here = current.issuer.rfc4514_string() == f"CN={_CA_NAME}"
         if not issued_here:
@@ -129,7 +140,7 @@ def ensure_certificates(directory: Path, extra_hosts: list[str]) -> bool:
         .sign(authority_key, hashes.SHA256())
     )
     pem = serialization.Encoding.PEM
-    _write(key_path, _private_bytes(key), 0o600)
+    _write(key_path, _private_bytes(key), 0o640)
     _write(cert_path, certificate.public_bytes(pem) + authority.public_bytes(pem), 0o644)
     logger.info("Certificado HTTPS emitido para: %s", ", ".join(hosts))
     return True

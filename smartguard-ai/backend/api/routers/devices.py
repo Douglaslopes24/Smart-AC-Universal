@@ -13,12 +13,14 @@ from backend.api.errors import ApiError, not_found
 from backend.api.schemas import Input, Name, Output
 from backend.auth import audit
 from backend.auth.permissions import Permission
-from backend.cameras import media, service, state, urls
+from backend.cameras import media, service, urls
 from backend.cameras.brands import BRANDS
 from backend.cameras.go2rtc import CameraUnreachableError, Go2rtc, VideoHubError
 from backend.cameras.sources import device_url
+from backend.cameras.state import board
 from backend.core.crypto import SecretUnreadableError
 from backend.database.models import Camera, Device
+from backend.recorder.storage import ProtectedError, release
 
 router = APIRouter(prefix="/api/v1/devices", tags=["gravadores"])
 Manager = Annotated[Principal, Depends(require(Permission.CAMERAS_MANAGE))]
@@ -263,9 +265,13 @@ async def update_device(
 
 @router.delete("/{device_id}", status_code=204)
 async def delete_device(device_id: UUID, principal: Manager, session: DbSession, bus: Bus, ip: ClientIp) -> None:
-    """Apaga o gravador e as câmeras dele."""
+    """Apaga o gravador, as câmeras dele e o que elas gravaram."""
     device = await _get(session, device_id)
     cameras = list(await session.scalars(select(Camera).where(Camera.device_id == device_id)))
+    try:
+        await release(session, [camera.id for camera in cameras])
+    except ProtectedError as exc:
+        raise ApiError(409, "locked", str(exc)) from exc
     for camera in cameras:
         await session.delete(camera)
     await session.flush()
@@ -275,5 +281,5 @@ async def delete_device(device_id: UUID, principal: Manager, session: DbSession,
     )  # fmt: skip
     await session.delete(device)
     await session.commit()
-    await state.forget(bus.redis, *[c.id for c in cameras])
+    await board.forget(bus.redis, *[c.id for c in cameras])
     await bus.publish("camera.changed")

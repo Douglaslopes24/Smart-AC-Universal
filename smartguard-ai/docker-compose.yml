@@ -49,7 +49,7 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "backend.api.app"]
-    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data", "run:/run/smartguard"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro", "run:/run/smartguard"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=4)"]
       interval: 10s
@@ -74,6 +74,20 @@ services:
     command: ["python", "-m", "backend.workers", "cameras"]
     healthcheck:
       test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "cameras"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Grava. Tem prioridade de processador sobre todo o resto e tempo para fechar os arquivos ao parar.
+  recorder:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "recorder"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data"]
+    cpu_shares: 4096
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "recorder"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -104,8 +118,12 @@ services:
     build:
       context: .
       dockerfile: docker/web.Dockerfile
+    # Sem privilégios. O grupo 10001 é o dono das gravações e do certificado: dá leitura e nada mais.
+    user: "101:101"
+    group_add: ["10001"]
+    cap_drop: ["ALL"]
     read_only: true
-    tmpfs: ["/tmp", "/etc/nginx/conf.d"]
+    tmpfs: ["/tmp", "/etc/nginx/conf.d:uid=101"]
     environment:
       SMARTGUARD_HTTPS_PORT: ${SMARTGUARD_HTTPS_PORT:-443}
       NGINX_ENVSUBST_FILTER: SMARTGUARD_

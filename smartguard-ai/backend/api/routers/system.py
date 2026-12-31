@@ -6,12 +6,11 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import ValidationError
 from sqlalchemy import select
 
 from backend import __version__
 from backend.api.deps import Bus, ClientIp, DbSession, Principal, require
-from backend.api.errors import ApiError, _translate, not_found
+from backend.api.errors import not_found, validate
 from backend.api.schemas import AuditOut, LogOut, Page
 from backend.auth import audit
 from backend.auth.permissions import Permission
@@ -115,11 +114,7 @@ async def write_settings(
     model = system_settings.SECTIONS.get(key)
     if model is None:
         raise not_found("Seção de configuração")
-    try:
-        value = model.model_validate(body)
-    except ValidationError as exc:
-        fields = {".".join(map(str, e["loc"])): _translate(dict(e)) for e in exc.errors()}
-        raise ApiError(422, "invalid", "Confira os campos destacados.", fields=fields) from exc
+    value = validate(model, body)
     before = (await system_settings.load(session, key, model)).model_dump(mode="json")
     data = await system_settings.save(session, key, value, principal.user.id)
     changed = sorted(k for k in data if data[k] != before.get(k))

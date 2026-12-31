@@ -75,6 +75,18 @@ server {
   # Consulta interna do proxy: ninguém precisa dela pelo navegador.
   location /api/v1/live/ { return 404; }
 
+  # Vídeos e fotos guardados. Só a API consegue mandar o proxy enviar um arquivo daqui.
+  location /_media/ {
+    internal;
+    alias /data/;
+    # O vídeo já é comprimido. Leituras grandes aproveitam melhor o disco.
+    gzip off;
+    output_buffers 2 512k;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" always;
+  }
+
   # Arquivos do painel têm o conteúdo no nome, então podem ficar guardados no navegador.
   location /assets/ {
     include /etc/nginx/conf.d/seguranca.inc;

@@ -19,7 +19,9 @@ def test_certificate_is_issued_once_and_reissued_for_new_address(tmp_path):
     server.verify_directly_issued_by(authority)
     assert isinstance(authority.public_key(), ec.EllipticCurvePublicKey)
     assert {"192.168.0.50", "smartguard.local", "localhost"} <= _names(tmp_path / "server.crt")
-    assert stat.S_IMODE((tmp_path / "server.key").stat().st_mode) == 0o600
+    # O proxy roda sem privilégios e lê a chave do servidor pelo grupo. A da autoridade ninguém mais lê.
+    assert stat.S_IMODE((tmp_path / "server.key").stat().st_mode) == 0o640
+    assert stat.S_IMODE((tmp_path / "ca.key").stat().st_mode) == 0o600
 
     before = (tmp_path / "ca.crt").read_bytes()
     assert ensure_certificates(tmp_path, ["192.168.0.50"]) is False

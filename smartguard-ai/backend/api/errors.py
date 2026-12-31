@@ -4,11 +4,13 @@ Formato: ``{"error": {"code": "...", "message": "...", "fields": {"campo": "moti
 """
 
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from starlette.exceptions import HTTPException
 
@@ -48,7 +50,7 @@ _HTTP_MESSAGES = {
 }
 
 
-def _translate(error: dict[str, Any]) -> str:
+def _translate(error: Mapping[str, Any]) -> str:
     kind, ctx = error.get("type", ""), error.get("ctx") or {}
     match kind:
         case "missing":
@@ -83,6 +85,28 @@ def _translate(error: dict[str, Any]) -> str:
     return "Valor inválido."
 
 
+def _invalid(errors: Iterable[tuple[tuple[int | str, ...], Mapping[str, Any]]]) -> ApiError:
+    """Motivo de cada campo recusado. O que vale para o conteúdo inteiro vai na mensagem, sempre visível na tela."""
+    fields: dict[str, str] = {}
+    general: list[str] = []
+    for location, error in errors:
+        reason = _translate(error)
+        if location and error.get("type") != "json_invalid":
+            fields.setdefault(".".join(map(str, location)), reason)
+        else:
+            general.append(reason)
+    message = "Confira os campos destacados." if fields else next(iter(general), "Valor inválido.")
+    return ApiError(422, "invalid", message, fields=fields)
+
+
+def validate[T: BaseModel](model: type[T], body: dict[str, Any]) -> T:
+    """Valida um conteúdo cujo formato só se conhece durante a chamada, com o mesmo erro das outras rotas."""
+    try:
+        return model.model_validate(body)
+    except ValidationError as exc:
+        raise _invalid((error["loc"], error) for error in exc.errors()) from exc
+
+
 def _response(
     status: int,
     code: str,
@@ -108,11 +132,9 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        fields: dict[str, str] = {}
-        for error in exc.errors():
-            path = ".".join(str(part) for part in error["loc"] if part not in ("body", "query", "path"))
-            fields.setdefault(path or "corpo", _translate(error))
-        return _response(422, "invalid", "Confira os campos destacados.", fields)
+        # O primeiro item do endereço é a origem: corpo, consulta ou caminho.
+        error = _invalid((error["loc"][1:], error) for error in exc.errors())
+        return _response(error.status, error.code, error.message, error.fields)
 
     @app.exception_handler(OperationalError)
     @app.exception_handler(InterfaceError)

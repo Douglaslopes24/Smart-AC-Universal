@@ -5,6 +5,7 @@ let zone: string | undefined
 export const setTimezone = (value: string) => {
   zone = value
 }
+export const siteTimezone = () => zone
 
 const cache = new Map<string, Intl.DateTimeFormat>()
 function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
@@ -19,6 +20,17 @@ export const dateTime = (iso: string) =>
 export const timeOfDay = (iso: string) => formatter({ hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 export const timeWithSeconds = (iso: string) =>
   formatter({ hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(iso))
+
+/** "31/12/2026" */
+export const shortDate = (iso: string) => formatter({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(iso))
+
+/** "quinta-feira, 31 de dezembro" para um dia escrito como "2026-12-31". */
+export function dayName(day: string, style: 'long' | 'short' = 'long'): string {
+  const options: Intl.DateTimeFormatOptions = { weekday: style, day: 'numeric', month: style, timeZone: 'UTC' }
+  return new Intl.DateTimeFormat('pt-BR', options).format(new Date(`${day}T00:00:00Z`)).replaceAll('.', '')
+}
+export const monthName = (month: string) =>
+  new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))
 
 export const number = (value: number, digits = 0) =>
   value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: digits })
@@ -49,6 +61,17 @@ export function duration(seconds: number): string {
   if (hours) return `${hours} h${minutes ? ` ${minutes} min` : ''}`
   if (minutes) return `${minutes} min`
   return `${Math.max(0, Math.floor(seconds))} s`
+}
+
+/** "3 dias", "1 dia" ou "menos de 1 dia". */
+export const dayCount = (value: number) =>
+  value < 1 ? 'menos de 1 dia' : `${number(value)} ${Math.round(value) === 1 ? 'dia' : 'dias'}`
+
+/** "2 min 5 s", para trechos de vídeo. */
+export function length(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds))
+  const [hours, minutes, rest] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60]
+  return [hours && `${hours} h`, minutes && `${minutes} min`, (rest || !total) && `${rest} s`].filter(Boolean).join(' ')
 }
 
 export function ago(iso: string, now = Date.now()): string {

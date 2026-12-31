@@ -1,10 +1,11 @@
 """Configurações alteradas pelo painel, validadas por seção e guardadas na tabela ``settings``."""
 
+from collections.abc import Callable, Mapping
 from typing import Any
 from uuid import UUID
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,29 @@ class Section(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Seções conhecidas. Cada módulo registra a sua com ``@section``.
+SECTIONS: dict[str, type[Section]] = {}
+
+
+def section[T: type[Section]](key: str) -> Callable[[T], T]:
+    def register(model: T) -> T:
+        SECTIONS[key] = model
+        return model
+
+    return register
+
+
+def tolerant[T: BaseModel](model: type[T], stored: Mapping[str, Any]) -> T:
+    """Lê dados salvos por outra versão: ignora campos desconhecidos e usa o padrão no lugar dos inválidos."""
+    known = {name: value for name, value in stored.items() if name in model.model_fields}
+    try:
+        return model.model_validate(known)
+    except ValidationError as exc:
+        bad = {str(error["loc"][0]) for error in exc.errors() if error["loc"]}
+        return model.model_validate({name: value for name, value in known.items() if name not in bad})
+
+
+@section("general")
 class GeneralSettings(Section):
     site_name: str = Field(default="SmartGuard AI", min_length=1, max_length=80)
     timezone: str = Field(default_factory=lambda: get_settings().timezone)
@@ -37,18 +61,9 @@ class GeneralSettings(Section):
         return value
 
 
-SECTIONS: dict[str, type[Section]] = {
-    "general": GeneralSettings,
-}
-
-
 async def load[T: Section](session: AsyncSession, key: str, model: type[T]) -> T:
-    """Lê uma seção. Campos desconhecidos (de versões antigas) são ignorados e os ausentes usam o padrão."""
     row = await session.get(Setting, key)
-    if row is None:
-        return model()
-    known = {name: value for name, value in row.value.items() if name in model.model_fields}
-    return model.model_validate(known)
+    return tolerant(model, row.value) if row is not None else model()
 
 
 async def load_general(session: AsyncSession) -> GeneralSettings:

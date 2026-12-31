@@ -11,15 +11,17 @@ from pydantic import Field, SecretStr
 from sqlalchemy import select
 
 from backend.api.deps import AppSettings, Bus, ClientIp, DbSession, Principal, require
-from backend.api.errors import ApiError, not_found
+from backend.api.errors import ApiError, not_found, validate
 from backend.api.schemas import Input, Name, Output, Page
 from backend.auth import audit
 from backend.auth.permissions import Permission
-from backend.cameras import media, service, state
+from backend.cameras import media, options, service
 from backend.cameras.go2rtc import CameraUnreachableError, Go2rtc, VideoHubError
 from backend.cameras.sources import best_source, camera_sources
+from backend.cameras.state import UNKNOWN, board
 from backend.core.crypto import SecretUnreadableError
 from backend.database.models import Camera, CameraStatusEvent
+from backend.recorder.storage import ProtectedError, release
 
 router = APIRouter(prefix="/api/v1/cameras", tags=["câmeras"])
 Viewer = Annotated[Principal, Depends(require(Permission.LIVE_VIEW))]
@@ -113,7 +115,7 @@ class StreamTest(Output):
 
 
 def _out(camera: Camera, statuses: dict[str, dict[str, Any]]) -> CameraOut:
-    status = statuses.get(str(camera.id), state.UNKNOWN) if camera.enabled else {"status": "disabled"}
+    status = statuses.get(str(camera.id), UNKNOWN) if camera.enabled else {"status": "disabled"}
     return CameraOut(
         **{k: getattr(camera, k) for k in CameraOut.model_fields if k not in ("status", "has_sub")},
         has_sub=camera.device_id is not None or camera.sub_url_encrypted is not None,
@@ -135,7 +137,7 @@ async def get_camera(session: DbSession, camera_id: UUID) -> Camera:
 @router.get("")
 async def list_cameras(_: Viewer, session: DbSession, bus: Bus) -> list[CameraOut]:
     rows = await session.scalars(select(Camera).order_by(Camera.position, Camera.name))
-    statuses = await state.read_all(bus.redis)
+    statuses = await board.read_all(bus.redis)
     return [_out(row, statuses) for row in rows]
 
 
@@ -165,7 +167,7 @@ async def create_camera(
     )  # fmt: skip
     await session.commit()
     await bus.publish("camera.changed", {"ids": [camera.id]})
-    return _out(camera, {str(camera.id): {**state.UNKNOWN, "status": "connecting"}})
+    return _out(camera, {str(camera.id): {**UNKNOWN, "status": "connecting"}})
 
 
 @router.put("/order", status_code=204)
@@ -217,7 +219,7 @@ async def test_camera(
 
 @router.get("/{camera_id}")
 async def read_camera(camera_id: UUID, _: Viewer, session: DbSession, bus: Bus) -> CameraOut:
-    return _out(await get_camera(session, camera_id), await state.read_all(bus.redis))
+    return _out(await get_camera(session, camera_id), await board.read_all(bus.redis))
 
 
 @router.get("/{camera_id}/source")
@@ -259,20 +261,52 @@ async def update_camera(
     await session.commit()
     await session.refresh(camera)
     await bus.publish("camera.changed", {"ids": [camera.id]})
-    return _out(camera, await state.read_all(bus.redis))
+    return _out(camera, await board.read_all(bus.redis))
 
 
 @router.delete("/{camera_id}", status_code=204)
 async def delete_camera(camera_id: UUID, principal: Manager, session: DbSession, bus: Bus, ip: ClientIp) -> None:
+    """Apaga a câmera e as gravações dela. Clipes já separados continuam disponíveis."""
     camera = await get_camera(session, camera_id)
+    try:
+        await release(session, [camera.id])
+    except ProtectedError as exc:
+        raise ApiError(409, "locked", str(exc)) from exc
     audit.record(
         session, "camera.deleted", user=principal.user, entity="camera", entity_id=camera.id, ip=ip,
         details={"name": camera.name},
     )  # fmt: skip
     await session.delete(camera)
     await session.commit()
-    await state.forget(bus.redis, camera_id)
+    await board.forget(bus.redis, camera_id)
     await bus.publish("camera.changed", {"ids": [camera_id]})
+
+
+@router.get("/{camera_id}/options/{key}")
+async def read_options(camera_id: UUID, key: str, _: Manager, session: DbSession) -> dict[str, Any]:
+    """Ajustes de um módulo para esta câmera. ``null`` em um campo significa "segue o padrão do sistema"."""
+    if (model := options.OPTIONS.get(key)) is None:
+        raise not_found("Ajuste")
+    return options.read(await get_camera(session, camera_id), key, model).model_dump(mode="json")
+
+
+@router.put("/{camera_id}/options/{key}")
+async def write_options(
+    camera_id: UUID, key: str, body: dict[str, Any], principal: Manager, session: DbSession, bus: Bus, ip: ClientIp
+) -> dict[str, Any]:
+    if (model := options.OPTIONS.get(key)) is None:
+        raise not_found("Ajuste")
+    value = validate(model, body)
+    camera = await get_camera(session, camera_id)
+    before = options.read(camera, key, model).model_dump(mode="json")
+    data = options.write(camera, key, value)
+    audit.record(
+        session, f"camera.{key}_updated", user=principal.user, entity="camera", entity_id=camera.id, ip=ip,
+        details={"name": camera.name, "changed": sorted(k for k in data if data[k] != before[k])},
+    )  # fmt: skip
+    await session.commit()
+    await bus.publish("camera.changed", {"ids": [camera.id]})
+    return data
 
 
 @router.get("/{camera_id}/events")

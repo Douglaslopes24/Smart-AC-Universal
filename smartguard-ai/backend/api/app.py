@@ -12,7 +12,19 @@ from backend import __version__
 from backend.api import websocket
 from backend.api.deps import client_ip
 from backend.api.errors import install_error_handlers
-from backend.api.routers import auth, cameras, devices, environments, health, live, setup, system, users
+from backend.api.routers import (
+    auth,
+    cameras,
+    clips,
+    devices,
+    environments,
+    health,
+    live,
+    recordings,
+    setup,
+    system,
+    users,
+)
 from backend.auth import setup as first_run
 from backend.core.bus import EventBus, create_redis
 from backend.core.config import Settings, get_settings
@@ -82,7 +94,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )  # fmt: skip
         return response
 
-    for module in (health, setup, auth, users, system, environments, devices, cameras, live):
+    for module in (
+        health, setup, auth, users, system, environments, devices, cameras, live, recordings, clips,
+    ):  # fmt: skip
         app.include_router(module.router)
     app.include_router(websocket.router)
     return app

@@ -95,10 +95,6 @@ class Settings(BaseSettings):
     def snapshots_dir(self) -> Path:
         return self.data_dir / "snapshots"
 
-    @property
-    def exports_dir(self) -> Path:
-        return self.data_dir / "exports"
-
 
 @lru_cache
 def get_settings() -> Settings:

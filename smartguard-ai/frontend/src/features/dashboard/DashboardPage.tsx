@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/ui'
 import { useMe } from '@/lib/session'
 import { CamerasPanel } from './CamerasPanel'
+import { RecordingPanel } from './RecordingPanel'
 import { ServerPanel, ServicesPanel } from './ServerPanel'
 import { useOverview } from './use-overview'
 
@@ -13,6 +14,7 @@ export function DashboardPage() {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)] xl:gap-5">
         <div className="grid gap-4 xl:gap-5">
           <CamerasPanel />
+          <RecordingPanel />
           <ServerPanel overview={overview} />
         </div>
         <ServicesPanel overview={overview} />

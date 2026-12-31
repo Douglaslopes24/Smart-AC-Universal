@@ -19,6 +19,10 @@ const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').t
 const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
 const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
 const CameraPage = lazy(() => import('@/features/cameras/CameraPage').then((m) => ({ default: m.CameraPage })))
+const RecordingsLayout = lazy(() => import('@/features/recordings/RecordingsLayout').then((m) => ({ default: m.RecordingsLayout })))
+const ReplayPage = lazy(() => import('@/features/recordings/ReplayPage').then((m) => ({ default: m.ReplayPage })))
+const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) => ({ default: m.ClipsPage })))
+const StorageSection = lazy(() => import('@/features/settings/StorageSection').then((m) => ({ default: m.StorageSection })))
 const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
 const AddCameraPage = lazy(() => import('@/features/settings/cameras/AddCameraPage').then((m) => ({ default: m.AddCameraPage })))
 const EditCameraPage = lazy(() => import('@/features/settings/cameras/EditCameraPage').then((m) => ({ default: m.EditCameraPage })))
@@ -51,6 +55,14 @@ const router = createBrowserRouter([
           { index: true, element: <DashboardPage /> },
           { path: 'cameras', element: <CamerasPage /> },
           { path: 'cameras/:id', element: <CameraPage /> },
+          {
+            path: 'gravacoes',
+            element: <RecordingsLayout />,
+            children: [
+              { index: true, element: <ReplayPage /> },
+              { path: 'salvos', element: <ClipsPage /> },
+            ],
+          },
           { path: 'sistema', element: <SystemPage /> },
           {
             path: 'configuracoes',
@@ -60,6 +72,7 @@ const router = createBrowserRouter([
               { path: 'cameras', element: <CamerasSection /> },
               { path: 'cameras/nova', element: <AddCameraPage /> },
               { path: 'cameras/:id', element: <EditCameraPage /> },
+              { path: 'armazenamento', element: <StorageSection /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },
             ],

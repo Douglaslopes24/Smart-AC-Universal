@@ -1,15 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Camera as CameraIcon, Maximize, Minimize, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowLeft, Bookmark, Camera as CameraIcon, History, Maximize, Minimize, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Button, Empty, LoadError, Loading, Panel, useToast } from '@/components/ui'
-import { api } from '@/lib/api'
+import { Button, Empty, IconButton, LoadError, Loading, Panel, useToast } from '@/components/ui'
+import { api, errorMessage } from '@/lib/api'
 import { useCameras, useEnvironments } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
 import { dateTime } from '@/lib/format'
 import { useFullscreen } from '@/lib/fullscreen'
+import { takePhoto } from '@/lib/photo'
+import { replayLink, useRecordingStatus } from '@/lib/recordings'
 import { useCan } from '@/lib/session'
-import type { Camera, CameraStatusEvent, Page, StreamKind } from '@/lib/types'
+import type { Camera, CameraStatusEvent, Clip, Page, RecordingStatus, StreamKind } from '@/lib/types'
+import { RecordingLabel } from '../recordings/RecordingLabel'
 import { CameraStatusLabel, describeStream, SimulationBadge } from './camera-status'
 import { LiveVideo } from './LiveVideo'
 
@@ -18,35 +21,7 @@ const quality: { value: StreamKind; label: string }[] = [
   { value: 'sub', label: 'Menos dados' },
 ]
 
-/** Nome de arquivo sem acentos e com a hora, para quem junta várias fotos. */
-const photoName = (name: string) => {
-  const plain = name.normalize('NFD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase()
-  const stamp = new Date().toLocaleString('sv').replace(' ', '_').replaceAll(':', '-')
-  return `${plain || 'camera'}_${stamp}.jpg`
-}
-
-function takePhoto(video: HTMLVideoElement | null, name: string): boolean {
-  if (!video?.videoWidth) return false
-  const canvas = document.createElement('canvas')
-  canvas.width = video.videoWidth
-  canvas.height = video.videoHeight
-  canvas.getContext('2d')?.drawImage(video, 0, 0)
-  canvas.toBlob(
-    (blob) => {
-      if (!blob) return
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = photoName(name)
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
-    },
-    'image/jpeg',
-    0.92,
-  )
-  return true
-}
-
-function Details({ camera, place }: { camera: Camera; place?: string }) {
+function Details({ camera, place, recording }: { camera: Camera; place?: string; recording?: RecordingStatus }) {
   const { status } = camera
   const rows: [string, string][] = [
     ['Ambiente', place ?? 'Sem ambiente'],
@@ -61,6 +36,11 @@ function Details({ camera, place }: { camera: Camera; place?: string }) {
         <p className="mb-3 text-sm text-soft">
           {status.status === 'online' ? 'Sem interrupção' : 'Sem imagem'} desde {dateTime(status.since)}.{' '}
           {status.reason}
+        </p>
+      )}
+      {camera.enabled && recording && (
+        <p className="mb-3">
+          <RecordingLabel status={recording} />
         </p>
       )}
       <dl className="grid gap-3 text-[0.95rem]">
@@ -117,6 +97,15 @@ export function CameraPage() {
   const [hasAudio, setHasAudio] = useState(false)
   const [muted, setMuted] = useState(true)
   const camera = cameras.data?.find((item) => item.id === id)
+  const recording = useRecordingStatus().of(id)
+  const moment = useMutation({
+    mutationFn: () => api.post<Clip>('/clips', { camera_id: id, at: new Date().toISOString() }),
+    onSuccess: (clip) => {
+      const wait = Math.ceil((Date.parse(clip.ended_at) - Date.now()) / 1000) + 10
+      toast(`Momento salvo. O vídeo fica pronto em cerca de ${wait} segundos, em Gravações.`)
+    },
+    onError: (error) => toast(errorMessage(error), 'critical'),
+  })
 
   useEffect(() => {
     setHasAudio(false)
@@ -202,17 +191,22 @@ export function CameraPage() {
                   {muted ? 'Ouvir' : 'Silenciar'}
                 </Button>
               )}
-              <Button
+              <IconButton
+                label="Tirar foto"
                 icon={CameraIcon}
                 onClick={() => {
                   if (!takePhoto(video.current, camera.name)) toast('Espere a imagem aparecer para tirar a foto.', 'attention')
                 }}
-              >
-                Tirar foto
-              </Button>
-              {fullscreen.supported && (
-                <Button icon={Maximize} onClick={fullscreen.toggle}>
-                  Tela cheia
+              />
+              {fullscreen.supported && <IconButton label="Tela cheia" icon={Maximize} onClick={fullscreen.toggle} />}
+              {can('recordings.export') && recording && recording.state !== 'off' && (
+                <Button icon={Bookmark} busy={moment.isPending} onClick={() => moment.mutate()}>
+                  Salvar momento
+                </Button>
+              )}
+              {can('recordings.view') && (
+                <Button icon={History} onClick={() => void navigate(replayLink(camera.id))}>
+                  Gravações
                 </Button>
               )}
               {can('cameras.manage') && (
@@ -224,7 +218,7 @@ export function CameraPage() {
           </div>
         </div>
         <div className="grid gap-4">
-          <Details camera={camera} place={place} />
+          <Details camera={camera} place={place} recording={recording} />
           <ConnectionHistory id={camera.id} />
         </div>
       </div>

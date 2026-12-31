@@ -28,6 +28,7 @@ LABELS = {
     "redis": "Mensagens internas",
     "go2rtc": "Central de vídeo",
     "cameras": "Vigia das câmeras",
+    "recorder": "Gravador",
     "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }

@@ -18,7 +18,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 |---|---|---|
 | 1 | Infraestrutura, Docker, banco e backend | **Concluída** |
 | 2 | Câmeras, RTSP, ONVIF e visualização | **Concluída com vídeo simulado** |
-| 3 | Gravação contínua e de eventos | Pendente |
+| 3 | Gravação contínua e de eventos | **Concluída com vídeo simulado** |
 | 4 | Detecção e rastreamento | Pendente |
 | 5 | Zonas inteligentes e comportamento | Pendente |
 | 6 | Fogo, fumaça e água | Pendente |
@@ -80,4 +80,35 @@ Não havia câmera nem gravador reais neste ambiente. Os testes usaram um vídeo
 | Vídeo H.265 no navegador | Pronto, falta validar | Depende do aparelho. Sem suporte, o painel troca de stream ou mostra fotos |
 | Configuração de IA por câmera | Pendente | Entra na fase 4, junto com a análise |
 
-Testes: 103 no backend, 17 no painel, 11 de ponta a ponta no navegador e 10 cenários de queda.
+Testes: 104 no backend, 17 no painel, 11 de ponta a ponta no navegador e 10 cenários de queda.
+
+## Fase 3: gravação contínua e de eventos
+
+Provas feitas com 11 câmeras simuladas gravando ao mesmo tempo. **Falta validar com câmeras físicas** e em operação por vários dias.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Gravação contínua sem recodificar | Simulado | 11 câmeras, cerca de 0,5% de um núcleo e 52 MB de memória por câmera |
+| Organização por câmera, dia e hora | Testado | Índice refeito só com a lista de arquivos, depois de apagado |
+| Reprodução e busca por horário | Testado | Navegador real: horário digitado, linha do tempo, teclado, quadro a quadro, 0,25x a 8x. A imagem abre em 0,3 s |
+| Falhas na gravação visíveis | Testado | O trecho sem imagem aparece na linha do tempo e o relógio continua certo depois dele |
+| Prazo de guarda e exclusão automática | Testado | Prazo geral e por câmera. O que está protegido fica |
+| Proteção de evidências | Testado | Trecho protegido não vence, não é reciclado e impede excluir a câmera |
+| Vídeo com 15 s antes e 45 s depois | Testado | Margens conferidas quadro a quadro pelo brilho da imagem. Ajuste geral e por câmera |
+| Foto, miniatura e metadados | Testado | Resolução, duração, trechos faltantes e soma SHA-256 em cada vídeo |
+| Exportação em MP4 | Testado | Até 6 horas por arquivo. H.264 e H.265 |
+| Disco cheio | Testado | Disco real de 40 MB enchido até zero: recicla o mais antigo, para antes de afetar o banco, avisa e volta sozinho |
+| Gravações sem câmera no cadastro | Testado | Sobram ao reinstalar no mesmo disco. O painel mostra o tamanho e oferece excluir |
+| Continuar gravando sem banco e sem Redis | Testado | Os dois reiniciados juntos: nenhuma imagem perdida |
+| Reinício do gravador | Testado | 55 partidas seguidas: no máximo 3,4 s sem imagem |
+| Troca de versão sem parar de gravar | Testado | Dois gravadores ao mesmo tempo durante a troca: nenhum buraco. O comando de atualização entra na fase 11 |
+| Uso real por vários dias | Pronto, falta validar | Depende de instalação com câmeras físicas |
+
+Testes: 180 no backend, 35 no painel, 19 de ponta a ponta no navegador e 11 cenários de queda. Queda de tudo ao mesmo tempo: 18 s.
+
+### Limites conhecidos
+
+- O horário de cada quadro é o da chegada no servidor, porque o relógio das câmeras costuma errar. Em câmeras que usam quadros B, o movimento pode ficar menos suave na reprodução. Desligue essa opção na câmera (em geral, perfil *Baseline* ou *Main* sem quadros B).
+- Um vídeo salvo começa no quadro-chave anterior ao horário pedido. A margem antes do evento pode ficar maior, no máximo pelo intervalo entre quadros-chave da câmera.
+- MJPEG é convertido para H.264, o que gasta processador. Prefira H.264 ou H.265 na câmera.
+- Nem todo navegador abre H.265. A gravação é feita do mesmo jeito e pode ser baixada em MP4.

@@ -72,6 +72,8 @@ class Camera(IdMixin, TimestampMixin, Base):
     # Características medidas: {"main": {"codec", "width", "height", "fps", "kbps", "audio"}, "sub": {...}}
     streams: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     measured_at: Mapped[datetime | None]
+    # Ajustes individuais por módulo: {"recording": {...}, "detection": {...}}. Ausente significa padrão.
+    options: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
 
     environment: Mapped[Environment | None] = relationship(lazy="joined")
     device: Mapped[Device | None] = relationship(lazy="joined")

@@ -48,6 +48,26 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} renomeou o ambiente ${name}`
     case 'environment.deleted':
       return `${who} excluiu o ambiente ${name}`
+    case 'camera.recording_updated':
+      return `${who} mudou a gravação da câmera ${name}`
+    case 'recording.viewed':
+      return `${who} assistiu a gravações da câmera ${name}`
+    case 'recording.locked':
+      return `${who} protegeu um trecho da câmera ${name}`
+    case 'recording.unlocked':
+      return `${who} liberou um trecho protegido da câmera ${name}`
+    case 'recording.lost_deleted':
+      return `${who} mandou apagar as gravações sem câmera`
+    case 'clip.created':
+      return `${who} salvou um vídeo da câmera ${name}`
+    case 'clip.downloaded':
+      return `${who} baixou um vídeo da câmera ${name}`
+    case 'clip.deleted':
+      return `${who} excluiu um vídeo da câmera ${name}`
+    case 'clip.protected':
+      return `${who} protegeu um vídeo da câmera ${name}`
+    case 'clip.released':
+      return `${who} liberou um vídeo protegido da câmera ${name}`
     case 'network.scanned':
       return `${who} procurou câmeras na rede`
     default:

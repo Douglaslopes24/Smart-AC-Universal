@@ -12,9 +12,10 @@ from uuid import UUID
 
 from sqlalchemy import delete, select, update
 
-from backend.cameras import media, state
+from backend.cameras import media
 from backend.cameras.go2rtc import CameraUnreachableError, Go2rtc, StreamState, VideoHubError
 from backend.cameras.sources import Kind, Source, camera_sources
+from backend.cameras.state import board
 from backend.core.clock import utcnow
 from backend.core.config import Settings
 from backend.core.crypto import SecretUnreadableError
@@ -157,7 +158,7 @@ class CameraSupervisor(Worker):
 
     async def _recall(self) -> None:
         """Depois de um reinício, mantém o "online desde" anterior em vez de registrar uma queda que não houve."""
-        self._previous = await state.read_all(self.redis)
+        self._previous = await board.read_all(self.redis)
 
     # ------------------------------------------------------------ cadastro
 
@@ -169,8 +170,7 @@ class CameraSupervisor(Worker):
                 self._watch(camera)
         for camera_id in removed:
             del self.watched[camera_id]
-        known = {str(camera_id) for camera_id in self.watched}
-        await state.forget(self.redis, *[c for c in await self.redis.hkeys(state.STATUS_KEY) if c not in known])
+        await board.keep_only(self.redis, set(self.watched))
         self._loaded_at = time.monotonic()
 
     def _watch(self, camera: Camera) -> None:
@@ -228,7 +228,7 @@ class CameraSupervisor(Worker):
         elapsed, self._ticked_at = now - self._ticked_at if self._ticked_at else 0, now
         for item in list(self.watched.values()):
             if not item.sources:
-                await state.write(self.redis, item.id, item.public())
+                await board.write(self.redis, {item.id: item.public()})
                 continue
             flowing = item.observe(streams, now, elapsed)
             if flowing:
@@ -238,7 +238,7 @@ class CameraSupervisor(Worker):
             else:
                 if now >= item.next_probe and not item.probing:
                     self._spawn(self._probe(item))
-                await state.write(self.redis, item.id, item.public())
+                await board.write(self.redis, {item.id: item.public()})
             if item.status == "online" and item.needs_measure:
                 item.needs_measure = False
                 self._spawn(self._measure(item))
@@ -265,7 +265,7 @@ class CameraSupervisor(Worker):
             await self._report(item, change)
 
     async def _report(self, item: Watched, change: Change) -> None:
-        await state.write(self.redis, item.id, item.public())
+        await board.write(self.redis, {item.id: item.public()})
         if change is None:
             return
         if item.status == "offline":

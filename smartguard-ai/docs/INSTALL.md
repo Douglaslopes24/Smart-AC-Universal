@@ -69,6 +69,23 @@ docker compose --profile simulacao up -d
 
 Cadastre pelo endereço `rtsp://simulador:8554/teste`, com o usuário `simulador` e sem senha. Para usar um vídeo seu, copie um arquivo MP4 em H.264 para `config/simulador/videos` e use `rtsp://simulador:8554/video/NOME.mp4`. Para desligar: `docker compose stop simulador`.
 
+## Gravações
+
+Toda câmera grava o tempo todo assim que é cadastrada, por 15 dias. O que pode ser mudado:
+
+| Onde | O que |
+|---|---|
+| Configurações, Armazenamento | Prazo de guarda, segundos antes e depois de cada evento, limites do disco e uso por câmera |
+| Configurações, Câmeras, a câmera | Gravar o tempo todo, só eventos ou nada, stream, áudio, prazo e margens só dela |
+| Gravações | Assistir por dia e horário, baixar foto, proteger um trecho e salvar em MP4 |
+
+- **Trecho protegido** não vence e não é apagado quando o disco enche. Enquanto existir, a câmera não pode ser excluída.
+- **Vídeos salvos** ficam por 90 dias. As exportações que você cria em Gravações ficam por 7 dias, tempo para baixar. Proteger o vídeo tira o prazo.
+- **Áudio** vem desligado. Gravar conversas exige aviso às pessoas e tem regras próprias na lei.
+- **Só eventos** guarda os últimos 10 minutos e os vídeos dos eventos. O resto não fica no disco.
+
+Se você reinstalar o sistema usando o mesmo disco, as gravações antigas aparecem em Configurações, Armazenamento, como **gravações sem câmera**. Elas só são apagadas se você pedir.
+
 ## Configurações do arquivo `.env`
 
 | Variável | Para que serve | Padrão |
@@ -86,7 +103,7 @@ Cadastre pelo endereço `rtsp://simulador:8554/teste`, com o usuário `simulador
 | `SMARTGUARD_SIMULATOR_PASSWORD`, `SMARTGUARD_SIMULATOR_VIDEOS` | Senha e pasta de vídeos do simulador, que só sobe quando pedido | sem senha, `config/simulador/videos` |
 | `SMARTGUARD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
 
-Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do sistema: `sudo chown -R 10001:10001 /caminho/da/pasta`.
+Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do sistema: `sudo chown -R 10001:10001 /caminho/da/pasta`. Monte o disco de gravações antes de subir o sistema.
 
 ## Acesso ao painel
 
@@ -103,6 +120,8 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | `Preencha POSTGRES_PASSWORD no arquivo .env` | O `.env` não foi preenchido | Refaça o passo 3 |
 | `port is already allocated` | Outro programa usa a porta 80 ou 443 | Mude `SMARTGUARD_HTTP_PORT` e `SMARTGUARD_HTTPS_PORT` |
 | `Sem permissão para gravar em /data` | A pasta de gravações é de outro usuário | Rode o `chown` indicado acima |
+| "O disco está cheio e a gravação parou" | Outro programa ocupou o disco, ou há muitos vídeos protegidos | Libere espaço. A gravação volta sozinha |
+| "O disco chegou ao limite" | O prazo de guarda não cabe no disco | Diminua o prazo ou a taxa da câmera, ou use um disco maior |
 | "O sistema está iniciando" | A API ainda está subindo ou parou | Aguarde 20 s e veja `docker compose ps` e `docker compose logs api` |
 
 ### Câmeras
@@ -114,6 +133,7 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | Este endereço de vídeo não existe nele | Marca, canal ou caminho errado |
 | Nenhum equipamento neste endereço | IP mudou, câmera sem energia ou cabo solto |
 | Limite de acessos | O equipamento já tem conexões demais. Feche outros programas que usam a câmera |
-| "Este navegador não abre H.265" | Troque o stream secundário para H.264 na câmera |
+| "Este navegador não abre H.265" | Troque o stream secundário para H.264 na câmera. A gravação funciona do mesmo jeito e pode ser baixada em MP4 |
+| Sem gravar | O motivo aparece ao lado. Uma câmera sem conexão volta a gravar sozinha |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

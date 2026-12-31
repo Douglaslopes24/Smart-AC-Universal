@@ -86,6 +86,11 @@ async def test_settings_are_validated_and_persisted(admin):
     assert set(bad.json()["error"]["fields"]) == {"site_name", "timezone"}
     unknown = await admin.put("/api/v1/system/settings/general", json={"site_name": "A", "extra": 1})
     assert unknown.json()["error"]["fields"] == {"extra": "Campo desconhecido."}
+    broken = await admin.put(
+        "/api/v1/system/settings/general", content="{", headers={"content-type": "application/json"}
+    )
+    assert broken.status_code == 422
+    assert broken.json()["error"]["message"] == "O conteúdo enviado não é um JSON válido."
     good = await admin.put(
         "/api/v1/system/settings/general", json={"site_name": "Sítio", "timezone": "America/Bahia"}
     )

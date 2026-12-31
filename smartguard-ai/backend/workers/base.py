@@ -2,10 +2,12 @@
 
 import asyncio
 import logging
+import os
 import random
 import signal
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 
 from backend import __version__
 from backend.core.bus import EventBus, create_redis
@@ -37,8 +39,19 @@ class Worker(ABC):
     async def cleanup(self) -> None:  # noqa: B027  opcional
         """Encerramento de recursos próprios do serviço."""
 
-    async def every(self, seconds: float, job: Callable[[], Awaitable[None]], *, jitter: float = 0) -> None:
-        """Repete ``job`` para sempre. Um erro é registrado e não interrompe as próximas execuções."""
+    async def every(
+        self,
+        seconds: float,
+        job: Callable[[], Awaitable[object]],
+        *,
+        jitter: float = 0,
+        slowest: float = 60,
+        wake: asyncio.Event | None = None,
+    ) -> None:
+        """Repete ``job`` para sempre. Um erro é registrado e não interrompe as próximas execuções.
+
+        Depois de falhas a espera aumenta até ``slowest``. ``wake`` antecipa a próxima execução.
+        """
         label = getattr(job, "__name__", "tarefa")
         failures = 0
         while True:
@@ -56,8 +69,15 @@ class Worker(ABC):
                     logger.exception("Falha em %s", label)
                 elif failures % 20 == 0:
                     logger.error("%s continua falhando (%d vezes): %s", label, failures, exc)
-            delay = min(seconds * 2 ** min(failures, 4), max(60.0, seconds)) if failures else seconds
-            await asyncio.sleep(delay + random.uniform(0, jitter))  # noqa: S311
+            delay = min(seconds * 2 ** min(failures, 4), max(slowest, seconds)) if failures else seconds
+            delay += random.uniform(0, jitter)  # noqa: S311
+            if wake is None:
+                await asyncio.sleep(delay)
+                continue
+            with suppress(TimeoutError):
+                async with asyncio.timeout(delay):
+                    await wake.wait()
+            wake.clear()
 
     async def main(self) -> int:
         loop = asyncio.get_running_loop()
@@ -89,6 +109,8 @@ class Worker(ABC):
 
 def run_worker(worker_class: type[Worker]) -> int:
     settings = get_settings()
+    # Vídeos legíveis pelo serviço e pelo proxy, que está no mesmo grupo. Por mais ninguém.
+    os.umask(0o027)
     setup_logging(worker_class.name, settings.log_level, settings.log_format)
 
     async def start() -> int:

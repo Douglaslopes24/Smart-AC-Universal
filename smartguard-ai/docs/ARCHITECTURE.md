@@ -94,7 +94,7 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 2. Cada atualização de rastro vai para um Redis Stream. O quadro é descartado depois da análise.
 3. `engine` aplica as zonas, mede permanência, passagens, direção e velocidade, e gera **eventos comportamentais**.
 4. O motor de risco agrupa eventos relacionados em um **incidente**, calcula a nota de 0 a 100 e guarda a explicação.
-5. `recorder` recebe o pedido de evidência: foto imediata e clipe MP4 com pré e pós-gravação.
+5. `engine` cria o pedido de evidência na tabela `clips` e o `recorder` monta o MP4 com pré e pós-gravação, a foto e a miniatura.
 6. `notifier` grava a notificação em uma fila no PostgreSQL e entrega por Telegram e WhatsApp.
 7. `integrations` publica no MQTT e o Home Assistant atualiza as entidades.
 
@@ -103,6 +103,15 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 O navegador nunca fala com a câmera nem com a API do go2rtc diretamente. Ele abre um WebSocket em `/live/<câmera>/<main|sub>` e o `web` pergunta à `api` (`auth_request`) se aquela sessão pode ver aquela câmera. A resposta traz o nome interno do stream, e só ele é repassado ao go2rtc: o que o navegador tentar acrescentar no endereço é descartado. As rotas de configuração do go2rtc não são expostas, porque permitiriam alcançar outros endereços a partir do servidor.
 
 O vídeo chega em pedaços de MP4, sem recodificar, e é montado pelo próprio navegador (Media Source). Não há WebRTC, portanto nenhuma porta extra fica aberta e o vídeo funciona pela mesma conexão HTTPS, inclusive em VPN. Se o navegador não abre o formato da câmera (H.265 em alguns aparelhos), o painel usa o outro stream e, em último caso, uma foto a cada 10 segundos, sempre avisando.
+
+**Gravação e reprodução**
+
+1. `recorder` mantém um FFmpeg por câmera, que lê do go2rtc e copia o vídeo em pedaços de cerca de 10 segundos. Cada quadro vai para o arquivo na hora.
+2. Ao fechar, o pedaço é garantido em disco, renomeado e anotado no banco em lotes. O nome traz início e duração, então o índice pode ser refeito só com a lista de arquivos.
+3. Para assistir, a `api` monta uma lista de reprodução com o horário real de cada pedaço e as falhas entre eles. O `web` entrega os arquivos depois de a `api` autorizar cada um.
+4. Um vídeo salvo é uma linha na tabela `clips`. O `recorder` espera o fim do período, junta os pedaços sem recodificar e registra o que faltou. Um pedido interrompido é retomado.
+
+O horário de cada quadro é o da chegada no servidor. Câmeras com relógio errado ou que atrasa não desorganizam a linha do tempo, e várias câmeras ficam no mesmo relógio.
 
 **Situação das câmeras**
 
@@ -122,6 +131,8 @@ A especificação pede Frigate **e** YOLO + ByteTrack + FFmpeg próprios. Os doi
 
 ### 6.3 Gravação contínua em MPEG-TS e eventos em MP4
 O MP4 comum se perde se a energia cair antes do fechamento do arquivo. O MPEG-TS continua legível até o último quadro escrito. Por isso a gravação contínua usa segmentos `.ts` curtos, sem recodificar, e os clipes de evento e exportações saem em MP4, que abre em qualquer celular.
+
+O gravador aceita dois processos ao mesmo tempo, cada um com a sua pasta de arquivos abertos. Na troca de versão, o novo começa antes de o antigo parar, e as imagens repetidas são descartadas na leitura.
 
 ### 6.4 PostgreSQL guarda a verdade e Redis guarda o agora
 Configurações, incidentes, índice de gravações e fila de notificações ficam no PostgreSQL. Estado instantâneo, rastros e avisos para a tela ficam no Redis. Se o Redis for apagado, nada importante se perde. Vídeos e fotos ficam no disco, com metadados no banco.
@@ -143,6 +154,16 @@ A busca ONVIF usa multicast, que não atravessa a rede interna do Docker. Soment
 ### 6.9 Máscara de privacidade aplicada na origem
 Esconder uma área só no navegador não protege: o vídeo original continuaria acessível. Quando a câmera tem máscara, o vídeo é mascarado antes de chegar ao gravador e às telas.
 
+### 6.10 O disco nunca chega a zero
+As regras, em ordem:
+
+1. Cada câmera apaga o que passou do prazo dela. Trecho protegido e trecho usado por um vídeo em preparo ficam.
+2. Em 85% de uso o painel avisa. Em 95% as gravações mais antigas saem antes do prazo, entre todas as câmeras.
+3. A última hora de cada câmera nunca é apagada para abrir espaço. Se outro programa encher o disco, o aviso vira crítico em vez de destruir a gravação recente.
+4. Com menos de 1% livre (no máximo 1 GB) a gravação para, para o banco de dados não ser afetado, e volta sozinha quando houver espaço.
+
+Os percentuais podem ser mudados no painel. Vídeos salvos nunca são apagados para abrir espaço.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |
@@ -151,7 +172,7 @@ Esconder uma área só no navegador não protege: o vídeo original continuaria 
 | Configuração | `settings`, `environments`, `devices`, `cameras`, `zones`, `privacy_masks` |
 | Percepção | `tracks`, `detections` |
 | Decisão | `behavior_events`, `incidents`, `risk_history`, `risk_rules` |
-| Evidência | `recordings`, `clips`, `snapshots` |
+| Evidência | `recordings`, `recording_locks`, `clips`, `storage_purges` |
 | Comunicação | `notification_rules`, `notifications`, `integrations` |
 | Operação | `system_logs`, `camera_status_history` |
 
@@ -164,7 +185,8 @@ Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre 
 | `sg:events` | pub/sub | Avisos para o painel: `{type, ts, data}` |
 | `sg:cameras` | hash | Situação de cada câmera, renovada pelo serviço `cameras`. Sem renovação por 60 s vira "sem informação" |
 | `sg:tracks` | stream | Rastros produzidos pelo `vision` |
-| `sg:evidence` | stream | Pedidos de foto e clipe para o `recorder` |
+| `sg:recorder` | hash | Situação da gravação de cada câmera, com a mesma regra de validade |
+| `sg:storage` | chave com validade | Ocupação do disco e motivo do aviso |
 | `sg:heartbeat:<serviço>` | chave com validade | Sinal de vida de cada processo |
 | `sg:logs` | stream | Avisos e erros dos processos, persistidos pelo `monitor` |
 
@@ -176,6 +198,7 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 - A API nunca devolve senha ou token ao navegador, só informa se está configurado.
 - Endereços de câmera aceitam apenas `rtsp`, `rtsps`, `http` e `https`. `exec:` e semelhantes são recusados, assim como endereços do próprio servidor e dos serviços internos.
 - O nome do stream no go2rtc muda quando o endereço ou a senha muda. Quem estava usando o antigo é desconectado.
+- O serviço `web` roda sem privilégio de administrador e lê somente o que precisa: a chave do certificado e os arquivos que a `api` autorizou.
 - Somente o serviço `web` publica porta para uso das pessoas. Câmeras, banco, Redis e go2rtc ficam na rede interna.
 - Acesso remoto por VPN (WireGuard), sem abrir portas das câmeras.
 - Bloqueio progressivo de tentativas de login, proteção CSRF e auditoria de ações administrativas.
@@ -185,11 +208,12 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 | Falha | O que acontece |
 |---|---|
 | Câmera desconecta | go2rtc e recorder tentam de novo com espera progressiva. O monitor registra e avisa |
+| `recorder` cai | Reinicia sozinho e recupera o arquivo que estava aberto. Perda medida: até 3 s |
 | `vision` cai | Gravação contínua segue. O contêiner reinicia sozinho |
 | Redis reinicia | Processos reconectam. Avisos em trânsito podem se perder, incidentes gravados não |
-| PostgreSQL reinicia | Gravação segue em disco e o índice é reconstruído a partir dos arquivos |
+| PostgreSQL reinicia | Gravação segue em disco, sem perda. O índice é atualizado na volta e conferido com os arquivos uma vez por dia |
 | Internet cai | Notificações ficam na fila e saem quando a conexão volta |
-| Disco enche | Aviso em 85%, limpeza das gravações mais antigas não protegidas em 95% |
+| Disco enche | Aviso em 85%, limpeza das gravações mais antigas não protegidas em 95% (seção 6.10) |
 | Energia cai | Segmentos `.ts` já escritos continuam legíveis. Tudo sobe sozinho com o servidor |
 
 ## 11. Privacidade e LGPD

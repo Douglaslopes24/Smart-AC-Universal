@@ -219,3 +219,105 @@ export interface OnvifDevice {
   port: number
   channels: OnvifChannel[]
 }
+
+// ---------------------------------------------------------------- gravação
+
+export type RecordingMode = 'continuous' | 'events' | 'off'
+export type RecordingState = 'recording' | 'starting' | 'waiting' | 'off' | 'full' | 'unknown'
+
+export interface RecordingStatus {
+  state: RecordingState
+  mode?: RecordingMode
+  since: string | null
+  detail: string | null
+  last_at: string | null
+  kbps: number | null
+}
+
+export interface RecordingStatuses {
+  cameras: Record<string, RecordingStatus>
+  unknown: RecordingStatus
+}
+
+export interface StorageStatus {
+  level: 'ok' | 'attention' | 'critical'
+  code: 'filling' | 'recycling' | 'full' | 'stopped' | null
+  percent: number
+  total: number
+  used: number
+  free: number
+  /** ``null`` enquanto a primeira contagem não terminou. */
+  recordings: number | null
+  clips: number | null
+  per_day: number | null
+  fits_days: number | null
+  cameras: { id: string; bytes: number; oldest: string; newest: string }[]
+  /** Gravações que não pertencem a nenhuma câmera do cadastro. */
+  lost: { folders: number; bytes: number; removing: boolean } | null
+  checked_at: string
+}
+
+export interface RecordingSettings {
+  retention_days: number
+  clip_retention_days: number
+  pre_seconds: number
+  post_seconds: number
+  warn_percent: number
+  limit_percent: number
+}
+
+/** Ajustes de uma câmera. ``null`` segue o padrão do sistema. */
+export interface CameraRecording {
+  mode: RecordingMode
+  stream: StreamKind
+  audio: boolean
+  retention_days: number | null
+  pre_seconds: number | null
+  post_seconds: number | null
+}
+
+export interface Period {
+  started_at: string
+  ended_at: string
+}
+
+export interface RecordingLock extends Period {
+  id: string
+  camera_id: string
+  note: string | null
+  created_at: string
+  created_by_name: string | null
+}
+
+export type ClipKind = 'event' | 'moment' | 'export'
+export type ClipStatus = 'waiting' | 'processing' | 'ready' | 'failed'
+
+export interface ClipMark extends Period {
+  id: string
+  kind: ClipKind
+  status: ClipStatus
+  title: string | null
+  occurred_at: string
+}
+
+export interface Clip extends ClipMark {
+  camera_id: string | null
+  camera_name: string
+  is_simulation: boolean
+  duration_ms: number | null
+  missing_ms: number
+  size: number | null
+  codec: string | null
+  width: number | null
+  height: number | null
+  protected: boolean
+  expires_at: string | null
+  error: string | null
+  created_at: string
+}
+
+export interface RecordingTimeline {
+  spans: Period[]
+  locks: RecordingLock[]
+  clips: ClipMark[]
+}

@@ -58,8 +58,8 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
 }
 
-/** Chama a API com a sessão da página aberta. */
-const call = (page, method, path, body) =>
+/** Pede algo à API com a sessão da página aberta e devolve a resposta, seja ela qual for. */
+const request = (page, method, path, body) =>
   page.evaluate(
     async ([method, path, body]) => {
       const { csrf } = await fetch('/api/v1/auth/me').then((r) => r.json())
@@ -68,10 +68,51 @@ const call = (page, method, path, body) =>
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
         body: body && JSON.stringify(body),
       })
-      return response.status === 204 ? null : response.json()
+      return { status: response.status, body: response.status === 204 ? null : await response.json() }
     },
     [method, path, body],
   )
+
+/** Como ``request``, para o que tem de dar certo: uma recusa interrompe o teste na hora. */
+async function call(page, method, path, body) {
+  const response = await request(page, method, path, body)
+  assert.ok(response.status < 400, `${method} ${path}: ${response.status} ${JSON.stringify(response.body)}`)
+  return response.body
+}
+
+/** Repete ``check`` até devolver algo verdadeiro. */
+async function until(what, seconds, check) {
+  const end = Date.now() + seconds * 1000
+  for (;;) {
+    const found = await check()
+    if (found) return found
+    if (Date.now() > end) assert.fail(`${what}: não aconteceu em ${seconds} s`)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+}
+
+/** Cria uma conta com o perfil pedido e abre o painel com ela, já com a senha própria. ``close`` apaga a conta. */
+async function openAs(admin, role, size) {
+  const username = `visita${Math.random().toString(36).slice(2, 8)}`
+  const [temporary, password] = ['provisoria-123', 'outra-frase-longa']
+  const user = await call(admin, 'POST', '/users', { username, password: temporary, full_name: `Conta ${username}`, role })
+  const session = await openBrowser(size)
+  const { page } = session
+  await page.goto(URL_BASE)
+  await page.getByLabel('Usuário').fill(username)
+  await page.getByLabel('Senha').fill(temporary)
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  await page.getByLabel('Senha atual').fill(temporary)
+  await page.getByLabel('Nova senha', { exact: true }).fill(password)
+  await page.getByLabel('Repita a nova senha').fill(password)
+  await page.getByRole('button', { name: 'Salvar e continuar' }).click()
+  await page.getByRole('heading', { name: 'Painel' }).waitFor()
+  const close = async () => {
+    await session.browser.close()
+    await call(admin, 'DELETE', `/users/${user.id}`)
+  }
+  return { ...session, close }
+}
 
 /** O vídeo precisa andar de verdade: tamanho conhecido e relógio avançando. */
 async function assertPlaying(page, scope = page, seconds = 25) {
@@ -94,4 +135,23 @@ async function assertPlaying(page, scope = page, seconds = 25) {
 /** Conta do simulador de câmeras (perfil "simulacao" do Compose). */
 const CAMERA = { username: 'simulador', password: process.env.SIMULATOR_PASSWORD ?? '' }
 
-module.exports = { assert, URL_BASE, OWNER, CAMERA, sizes, openBrowser, login, assertFits, shot, call, assertPlaying }
+// ---------------------------------------------------------------- gravações
+
+const timeline = (page, id, minutes = 60) =>
+  call(page, 'GET', `/recordings/timeline?camera_id=${id}&from=${new Date(Date.now() - minutes * 60_000).toISOString()}&to=${new Date().toISOString()}`)
+
+const recordedSeconds = (data) => data.spans.reduce((sum, s) => sum + Date.parse(s.ended_at) - Date.parse(s.started_at), 0) / 1000
+
+/** Horário real da imagem na tela da gravação, em milissegundos. */
+const clock = (page) => page.locator('[data-clock]').getAttribute('datetime').then(Date.parse)
+
+const replayState = (page, wanted) =>
+  page.waitForFunction((wanted) => document.querySelector('video')?.dataset.state === wanted, wanted, { timeout: 20_000 })
+
+const addCamera = (page, name) =>
+  call(page, 'POST', '/cameras', { name, main_url: 'rtsp://simulador:8554/video/pessoas.mp4', ...CAMERA }).then((camera) => camera.id)
+
+module.exports = {
+  assert, URL_BASE, OWNER, CAMERA, sizes, openBrowser, openAs, login, until, assertFits, shot, request, call, assertPlaying,
+  timeline, recordedSeconds, clock, replayState, addCamera,
+}

@@ -8,6 +8,7 @@ import { CAMERAS_KEY, useCameras } from '@/lib/cameras'
 import type { Camera, CameraSource, StreamKind, StreamTest } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
 import { CameraStatusLabel, SimulationBadge } from '../../cameras/camera-status'
+import { RecordingPanel } from './RecordingPanel'
 import { emptySource, EnvironmentSelect, SourceFields, TestResult, type SourceValues } from './source-form'
 
 function General({ camera }: { camera: Camera }) {
@@ -152,7 +153,7 @@ export function EditCameraPage() {
   const remove = async () => {
     const yes = await confirm({
       title: `Excluir ${camera.name}?`,
-      body: 'A câmera e o histórico de conexão dela são apagados. Para só parar de usar por um tempo, desative.',
+      body: 'A câmera e toda a gravação contínua dela são apagadas. Os vídeos salvos ficam. Para só parar de usar por um tempo, desative.',
       confirm: 'Excluir câmera',
       danger: true,
     })
@@ -185,6 +186,7 @@ export function EditCameraPage() {
       <div className="grid gap-4">
         <General key={camera.id} camera={camera} />
         <Connection camera={camera} />
+        <RecordingPanel camera={camera} />
         <div className="flex justify-end">
           <Button icon={Trash2} variant="ghost" className="text-critical hover:text-critical" onClick={() => void remove()}>
             Excluir câmera
