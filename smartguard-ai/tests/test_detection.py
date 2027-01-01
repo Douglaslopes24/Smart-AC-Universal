@@ -697,7 +697,7 @@ async def test_long_visits_are_saved_now_and_then(watching):
 
 async def test_the_best_picture_is_kept(watching):
     _, show, scenes, now = watching
-    now["image"] = np.tile(np.linspace(0, 255, 320).astype(np.uint8), (180, 1))
+    now["image"] = np.tile(np.linspace(110, 150, 320).astype(np.uint8), (180, 1))
     show(1000, 297)  # encostado na borda: aparece cortado
     show(1000.2, 297)
     for i in range(2, 30):

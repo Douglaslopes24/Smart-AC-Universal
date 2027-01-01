@@ -5,6 +5,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from typing import Any
 
 import cv2
@@ -17,6 +18,7 @@ from backend.detection.policy import WatchPlan
 from backend.detection.pool import AnalysisPool
 from backend.detection.visits import Scene, Visits
 from backend.detection.yolo import Detection, Shape
+from backend.tracking import look
 from backend.tracking.bytetrack import ByteTracker
 from backend.tracking.ground import Ground
 
@@ -33,6 +35,8 @@ _CHECK_USUAL = 1.0
 _RATE_SECONDS = 15
 # Parte das imagens descartadas a partir da qual a câmera é mostrada como sobrecarregada.
 _OVERLOADED = 0.35
+# Certeza a partir da qual uma detecção é mesmo alguém, e não uma segunda caixa da mesma pessoa.
+_SURE = 0.35
 
 Detect = Callable[[np.ndarray, Shape, Iterable[str]], list[Detection]]
 
@@ -194,6 +198,8 @@ class Watch:
         if at < self._followed_at - 1:
             self._leave()  # com o relógio acertado para trás, o tempo em cena não faria sentido
         self._followed_at = at
+        if image is not None:
+            found = dressed(found, image)
         step = self.tracker.update(found, at, (self.shape.width, self.shape.height))
         self.visits.update(step, at, image)
         people = any(track.group == "person" for track in step.tracks)
@@ -210,3 +216,18 @@ class Watch:
 
     def _leave(self) -> None:
         self.visits.leave(self.tracker.finish())
+
+
+def dressed(found: list[Detection], image: np.ndarray) -> list[Detection]:
+    """Acrescenta as cores da roupa de quem aparece inteiro. ``image`` em RGB."""
+    people = [index for index, item in enumerate(found) if item.kind == "person" and item.score >= _SURE]
+    if not people:
+        return found
+    boxes = np.array([found[index].box for index in people])
+    clear = look.clear(boxes, (image.shape[1], image.shape[0]))
+    people = [index for index, good in zip(people, clear, strict=True) if good]
+    looks = look.measure(image, [found[index].box for index in people])
+    result = list(found)
+    for index, colors in zip(people, looks, strict=True):
+        result[index] = replace(found[index], look=colors)
+    return result

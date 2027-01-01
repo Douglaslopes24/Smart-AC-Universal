@@ -25,6 +25,7 @@ from backend.api.routers import (
     system,
     tracks,
     users,
+    zones,
 )
 from backend.auth import setup as first_run
 from backend.core.bus import EventBus, create_redis
@@ -99,7 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     for module in (
-        health, setup, auth, users, system, environments, devices, cameras, live, recordings, clips, tracks,
+        health, setup, auth, users, system, environments, devices, cameras, zones, live, recordings, clips, tracks,
     ):  # fmt: skip
         app.include_router(module.router)
     app.include_router(websocket.router)

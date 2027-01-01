@@ -1,7 +1,7 @@
 """Da imagem da câmera às detecções, com modelos da família YOLO."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -23,6 +23,8 @@ class Detection:
     score: float
     # Canto superior esquerdo, largura e altura, em pixels da imagem analisada.
     box: tuple[float, float, float, float]
+    # Cores da roupa, quando a pessoa aparece inteira e sem ninguém na frente. Ver ``backend.tracking.look``.
+    look: np.ndarray | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,7 +27,7 @@ from backend.detection.models import Model, available
 from backend.detection.policy import DetectionSettings, WatchPlan, plan_for
 from backend.detection.pool import AnalysisPool
 from backend.detection.runtime import open_runtime
-from backend.detection.state import ENGINE_KEY, GROUND_KEY, STREAM, STREAM_LENGTH, board
+from backend.detection.state import ENGINE_KEY, GROUND_KEY, STREAM, STREAM_LENGTH, STREAM_SECONDS, board
 from backend.detection.visits import Scene
 from backend.detection.watch import Watch
 from backend.detection.yolo import Detection, Shape, YoloDetector
@@ -91,6 +91,7 @@ class VisionWorker(Worker):
             group.create_task(self._publish())
             group.create_task(self.every(_FOLLOW_SECONDS, self.follow, wake=self.wake, slowest=10))
             group.create_task(self.every(_GROUND_SECONDS, self.save_grounds))
+            group.create_task(self.every(60, self.forget_old_scenes))
             group.create_task(self._keep_history())
             if self.frigate is not None:
                 group.create_task(self.frigate.run())
@@ -326,16 +327,15 @@ class VisionWorker(Worker):
             scene = await self._scenes.get()
             self._keep(scene)
             message = {
-                "camera": scene.camera_id,
-                "at": round(scene.at * 1000),
-                "tracks": scene.tracks,
-                "ended": scene.ended,
-            }
+                "camera": scene.camera_id, "at": round(scene.at * 1000), "tracks": scene.tracks,
+                "ended": scene.ended, "aspect": round(scene.aspect, 3), "plane": scene.plane.dump(),
+            }  # fmt: skip
+            # O identificador da câmera vai à parte: quem só quer uma câmera não precisa abrir as outras.
+            fields = {"c": str(scene.camera_id), "d": dumps(message)}
+            if scene.looks:
+                fields["l"] = dumps(scene.looks)
             try:
-                # O identificador da câmera vai à parte: quem só quer uma câmera não precisa abrir as outras.
-                await self.redis.xadd(
-                    STREAM, {"c": str(scene.camera_id), "d": dumps(message)}, maxlen=STREAM_LENGTH, approximate=True
-                )
+                await self.redis.xadd(STREAM, fields, maxlen=STREAM_LENGTH, approximate=True)
             except (RedisError, OSError) as exc:
                 logger.debug("Resultado não publicado: %s", exc)
             await self._announce(scene)
@@ -348,6 +348,10 @@ class VisionWorker(Worker):
         if counts != self._counts.get(scene.camera_id, {}):
             self._counts[scene.camera_id] = counts
             await self.bus.publish("track.count", {"id": scene.camera_id, "counts": counts})
+
+    async def forget_old_scenes(self) -> None:
+        oldest = round((time.time() - STREAM_SECONDS) * 1000)
+        await self.redis.xtrim(STREAM, minid=oldest, approximate=False)
 
     async def expire(self) -> None:
         removed = await self.store.expire(self.options.history_days)

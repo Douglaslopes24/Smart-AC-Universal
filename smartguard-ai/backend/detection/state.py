@@ -13,3 +13,5 @@ GROUND_KEY = "sg:vision:ground"
 # Uma mensagem por imagem analisada com alguém em cena. É o que alimenta o motor de comportamento e o painel.
 STREAM = "sg:tracks"
 STREAM_LENGTH = 20_000
+# As mensagens trazem as cores da roupa de cada um. Ninguém precisa delas depois deste prazo, e elas são apagadas.
+STREAM_SECONDS = 2 * 3600

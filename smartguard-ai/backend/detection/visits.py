@@ -11,7 +11,9 @@ import cv2
 import numpy as np
 
 from backend.detection.catalog import KINDS
+from backend.tracking import look
 from backend.tracking.ground import Ground
+from backend.tracking.plane import Plane
 from backend.tracking.trail import Trail
 
 # Um objeto que continua em cena é salvo de tempos em tempos, para uma queda de energia não apagar a passagem dele.
@@ -32,6 +34,9 @@ class Seen(Protocol):
     last_at: float
     # Por onde passou antes de ser anunciado. A última posição é a atual.
     early: list[tuple[float, Box]]
+
+    # Cores da roupa, quando o motor consegue vê-las.
+    look: np.ndarray | None
 
     @property
     def group(self) -> str: ...
@@ -90,6 +95,11 @@ class Scene:
     tracks: list[dict[str, Any]]
     ended: list[str]
     rows: list[TrackRow]
+    # Largura da imagem dividida pela altura e a medida do chão: com elas, distâncias na imagem viram metros.
+    aspect: float
+    plane: Plane
+    # Cores da roupa de quem foi bem visto, pelo identificador. Não vão para o banco nem para o navegador.
+    looks: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -171,7 +181,8 @@ class Visits:
             self.deliver(
                 Scene(
                     self.camera_id, at, [self._public(track) for track in present],
-                    [str(visit.track.id) for visit in gone], rows,
+                    [str(visit.track.id) for visit in gone], rows, self.aspect, self.ground.plane,
+                    {str(track.id): look.encode(track.look) for track in present if track.look is not None},
                 )
             )  # fmt: skip
 
@@ -183,7 +194,8 @@ class Visits:
         self.counts = {}
         if rows:
             at = max(row.ended_at for row in rows)
-            self.deliver(Scene(self.camera_id, at, [], [str(row.id) for row in rows], rows))
+            ended_ids = [str(row.id) for row in rows]
+            self.deliver(Scene(self.camera_id, at, [], ended_ids, rows, self.aspect, self.ground.plane))
 
     def walk(self, track_id: UUID, places: Iterable[tuple[float, Box]]) -> None:
         """Por onde o objeto passou entre duas notícias do motor."""

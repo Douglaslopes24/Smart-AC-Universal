@@ -12,13 +12,10 @@ from typing import Any
 
 import numpy as np
 
-# Altura média de quem passa, em metros.
-PERSON = 1.7
+from backend.tracking.plane import Plane
+
 _BINS = 16
 _PER_BIN = 40
-# Alcance da lente, em alturas da imagem. As lentes comuns de segurança (2,8 a 4 mm) ficam entre 0,8 e 1,3. Com uma
-# lente mais fechada, quem anda em direção à câmera parece um pouco mais lento do que é.
-_LENS = 1.0
 _MIN_PER_BIN = 6
 _MIN_BINS = 3
 _MIN_SPAN = 0.15
@@ -33,9 +30,7 @@ class Ground:
     def __init__(self, saved: Any = None) -> None:
         self._bins: list[deque[tuple[float, float]]] = [deque(maxlen=_PER_BIN) for _ in range(_BINS)]
         self._new = self._failed = 0
-        # Altura de uma pessoa = ``slope`` vezes a distância dos pés até o horizonte, em alturas da imagem.
-        self.slope = self.horizon = 0.0
-        self._smallest = 1.0
+        self.plane = Plane()
         if isinstance(saved, list):
             for foot, height in saved:
                 self._put(float(foot), float(height))
@@ -43,7 +38,7 @@ class Ground:
 
     @property
     def ready(self) -> bool:
-        return self.slope > 0
+        return self.plane.ready
 
     def learn(self, top: float, height: float) -> None:
         """Uma pessoa em pé, inteira na imagem. Medidas entre 0 e 1."""
@@ -55,25 +50,6 @@ class Ground:
 
     def dump(self) -> list[list[float]]:
         return [[round(foot, 4), round(height, 4)] for samples in self._bins for foot, height in samples]
-
-    def expected(self, foot: float) -> float | None:
-        """Altura que uma pessoa teria com os pés neste ponto. Vazio perto do horizonte, onde não há medida."""
-        height = self.slope * (foot - self.horizon)
-        return height if self.ready and height > 0.5 * self._smallest else None
-
-    def foot_of(self, top: float, height: float) -> float:
-        """Onde estão os pés. Cortados pela borda de baixo, são calculados pela posição da cabeça."""
-        foot = top + height
-        if foot < 0.99 or not self.ready or self.slope > 0.85:
-            return foot
-        return max(foot, (top - self.slope * self.horizon) / (1 - self.slope))
-
-    def place(self, center: float, foot: float) -> tuple[float, float] | None:
-        """Posição no chão, vista de cima: metros para o lado e de distância. ``center`` em alturas da imagem."""
-        height = self.expected(foot)
-        if height is None:
-            return None
-        return center * PERSON / height, _LENS * PERSON / height
 
     def _put(self, foot: float, height: float) -> None:
         if 0 < height < 1 and 0 < foot <= 1:
@@ -96,11 +72,11 @@ class Ground:
         found = slope * feet + offset
         error = float(np.median(np.abs(found / heights - 1)))
         if slope > 0.05 and found.min() > 0 and error <= _MAX_ERROR:
-            self.slope, self.horizon = float(slope), float(-offset / slope)
-            self._smallest, self._failed = float(heights.min()), 0
+            self.plane = Plane(float(slope), float(-offset / slope), float(heights.min()))
+            self._failed = 0
             return
         self._failed += 1
         if self._failed >= _FAILURES:
-            self._failed, self.slope = 0, 0.0
+            self._failed, self.plane = 0, Plane()
             for samples in self._bins:
                 samples.clear()

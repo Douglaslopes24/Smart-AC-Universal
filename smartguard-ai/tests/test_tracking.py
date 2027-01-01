@@ -10,6 +10,7 @@ from backend.tracking.bytetrack import ByteTracker
 from backend.tracking.ground import Ground
 from backend.tracking.kalman import BoxFilter
 from backend.tracking.trail import Trail
+from tests.walkers import Camera, taught
 
 SIZE = (640, 360)
 
@@ -172,34 +173,6 @@ def test_running_is_told_apart_from_walking():
     assert trail.heading == 180
 
 
-class Camera:
-    """Câmera de verdade no papel: presa a ``height`` metros, inclinada para baixo, com lente comum."""
-
-    def __init__(self, height: float, tilt: float, focal: float = 1.0) -> None:
-        self.height, self.focal = height, focal
-        self.cos, self.sin = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
-
-    def _pixel(self, side: float, up: float, far: float) -> tuple[float, float]:
-        drop = self.height - up
-        depth = far * self.cos + drop * self.sin
-        return self.focal * side / depth, 0.5 + self.focal * (drop * self.cos - far * self.sin) / depth
-
-    def see(self, side: float, far: float, tall: float = 1.7) -> tuple[float, float, float, float]:
-        """Caixa de uma pessoa parada em um ponto do chão, em metros. Imagem de 16:9."""
-        x, foot = self._pixel(side, 0, far)
-        _, top = self._pixel(side, tall, far)
-        height = foot - top
-        return x * 9 / 16 + 0.5 - height * 0.1, top, height * 0.2, height
-
-
-def taught(camera: Camera, near: float, far: float, seed: int = 1) -> Ground:
-    source, ground = random.Random(seed), Ground()
-    for _ in range(150):
-        _, top, _, height = camera.see(0, source.uniform(near, far), source.gauss(1.7, 0.08))
-        ground.learn(top, height * source.gauss(1, 0.03))
-    return ground
-
-
 CAMERAS = [(Camera(3, 20), 5, 15), (Camera(2.5, 15), 4, 12), (Camera(6, 30), 9, 25), (Camera(4, 25, 1.3), 7, 18)]
 
 
@@ -226,10 +199,11 @@ def test_the_ground_is_learned_from_few_people_and_survives_a_restart():
     assert ground.ready
     for far in (6, 10, 14):
         _, top, _, height = camera.see(0, far)
-        assert ground.expected(top + height) == pytest.approx(height, rel=0.1)
-    assert ground.expected(ground.horizon + 0.001) is None  # no horizonte não há medida
+        assert ground.plane.expected(top + height) == pytest.approx(height, rel=0.1)
+    assert ground.plane.expected(ground.plane.horizon + 0.001) is None  # no horizonte não há medida
     again = Ground(ground.dump())
-    assert (again.slope, again.horizon) == pytest.approx((ground.slope, ground.horizon), rel=0.02)
+    assert again.plane.slope == pytest.approx(ground.plane.slope, rel=0.02)
+    assert again.plane.horizon == pytest.approx(ground.plane.horizon, rel=0.02)
     assert len(ground.dump()) <= 16 * 40
 
 
@@ -251,7 +225,7 @@ def test_a_camera_pointed_elsewhere_learns_again():
         _, top, _, height = after.see(0, source.uniform(7, 25))
         ground.learn(top, height)
     _, top, _, height = after.see(0, 15)
-    assert ground.expected(top + height) == pytest.approx(height, rel=0.12)
+    assert ground.plane.expected(top + height) == pytest.approx(height, rel=0.12)
 
 
 def test_someone_cut_by_the_bottom_edge_is_placed_by_the_head():
@@ -259,7 +233,7 @@ def test_someone_cut_by_the_bottom_edge_is_placed_by_the_head():
     ground = taught(camera, 4, 15)
     _, top, _, height = camera.see(0, 2.4)
     assert top + height > 1.05
-    assert ground.foot_of(top, 1 - top) == pytest.approx(top + height, rel=0.1)
+    assert ground.plane.foot_of(top, 1 - top) == pytest.approx(top + height, rel=0.1)
 
 
 def test_entering_cut_by_the_border_is_not_running():

@@ -1,9 +1,10 @@
 """Rastreamento: liga as detecções de uma imagem às da anterior e dá um número temporário a cada objeto.
 
 Segue o método ByteTrack (Zhang e outros, 2022): primeiro casa as detecções com mais certeza e depois usa as de
-pouca certeza para não perder quem foi parcialmente encoberto. Duas diferenças, por causa das câmeras de segurança:
-trabalha com o horário real das imagens, porque a análise não tem cadência fixa, e alarga as caixas conforme a
-dúvida sobre a posição, porque com poucas imagens por segundo quem corre não se sobrepõe à posição anterior.
+pouca certeza para não perder quem foi parcialmente encoberto. Três diferenças, por causa das câmeras de segurança:
+trabalha com o horário real das imagens, porque a análise não tem cadência fixa; alarga as caixas conforme a dúvida
+sobre a posição, porque com poucas imagens por segundo quem corre não se sobrepõe à posição anterior; e compara as
+cores da roupa, para duas pessoas que se cruzam não trocarem de número.
 
 O número vale enquanto o objeto está à vista daquela câmera. Não identifica ninguém.
 """
@@ -18,6 +19,7 @@ import numpy as np
 from backend.core.ids import uuid7
 from backend.detection.catalog import KINDS
 from backend.detection.yolo import Detection, iou_matrix
+from backend.tracking import look
 from backend.tracking.kalman import Box, BoxFilter
 
 # Certeza somada que transforma uma suspeita em objeto rastreado: duas detecções boas ou três medianas.
@@ -25,6 +27,12 @@ _CONFIRM_EVIDENCE = 1.2
 _CONFIRM_HITS = 2
 _TENTATIVE_SECONDS = 1.0
 _LOW_SCORE = 0.1
+# Abaixo desta semelhança de roupa é outra pessoa. Medido com vídeo real: a mesma pessoa cai abaixo disso em uma
+# imagem de cada mil, e quem está ao lado dela em quase metade.
+_STRANGER = 0.65
+# Daqui para cima, a roupa não pesa na escolha.
+_ALIKE = 0.9
+_LOOK_WEIGHT = 0.4
 
 
 @dataclass(slots=True)
@@ -42,6 +50,9 @@ class Track:
     votes: dict[str, float] = field(default_factory=dict)
     # Última caixa medida, sem suavização.
     seen_box: Box = (0.0, 0.0, 0.0, 0.0)
+    # Média das cores da roupa nas imagens em que apareceu inteiro, e quantas foram.
+    look: np.ndarray | None = None
+    looks: int = 0
     # Por onde passou antes de ser confirmado. Depois disso, quem cuida do caminho é o ``Trail``.
     early: list[tuple[float, Box]] = field(default_factory=list)
 
@@ -162,6 +173,7 @@ class ByteTracker:
         return Track(
             BoxFilter(item.box), at, at, item.score, KINDS[item.kind].group,
             evidence=item.score, votes={item.kind: item.score}, seen_box=item.box, early=[(at, item.box)],
+            look=item.look, looks=int(item.look is not None),
         )  # fmt: skip
 
     def _match(
@@ -188,8 +200,15 @@ class ByteTracker:
             likeness = likeness * np.array([item.score for item in detections])[None, :] ** 0.5
         cost = 1 - likeness
         groups = np.array([KINDS[item.kind].group for item in detections])
-        cost[np.array([track.group for track in tracks])[:, None] != groups[None, :]] = 2.0
-        _, chosen, _ = lap.lapjv(cost, extend_cost=True, cost_limit=limit)
+        strange = _strangeness(tracks, detections)
+        never = (
+            (cost > limit)
+            | (strange >= 1)
+            | (np.array([track.group for track in tracks])[:, None] != groups[None, :])
+        )
+        # A roupa decide entre dois pares possíveis, mas sozinha não impede ninguém de continuar.
+        cost = np.where(never, 9.0, cost + _LOOK_WEIGHT * strange)
+        _, chosen, _ = lap.lapjv(cost, extend_cost=True, cost_limit=limit + _LOOK_WEIGHT)
         taken = set()
         left = []
         for track, column in zip(tracks, chosen, strict=True):
@@ -210,8 +229,25 @@ class ByteTracker:
         track.misses = 0
         track.evidence += item.score
         track.votes[item.kind] = track.votes.get(item.kind, 0.0) + item.score
+        if item.look is not None:
+            track.looks += 1
+            # A luz muda devagar ao longo do caminho: as últimas imagens continuam pesando.
+            share = max(1 / track.looks, 0.1)
+            track.look = item.look if track.look is None else (1 - share) * track.look + share * item.look
         if not track.confirmed:
             track.early.append((at, item.box))
+
+
+def _strangeness(tracks: Sequence[Track], detections: Sequence[Detection]) -> np.ndarray:
+    """De 0, roupa igual ou desconhecida, a 1, que é certamente outra pessoa."""
+    strange = np.zeros((len(tracks), len(detections)))
+    rows = [index for index, track in enumerate(tracks) if track.look is not None and track.looks >= 2]
+    columns = [index for index, item in enumerate(detections) if item.look is not None]
+    if rows and columns:
+        known = np.stack([tracks[index].look for index in rows])
+        alike = look.similarity(known, np.stack([detections[index].look for index in columns]))
+        strange[np.ix_(rows, columns)] = np.clip((_ALIKE - alike) / (_ALIKE - _STRANGER), 0, 1)
+    return strange
 
 
 def _corners(boxes: np.ndarray) -> np.ndarray:

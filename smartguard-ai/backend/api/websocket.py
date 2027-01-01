@@ -33,6 +33,8 @@ _RULES = {
     "recording.": Permission.RECORDINGS_VIEW,
     "incident.": Permission.INCIDENTS_VIEW,
     "track.": Permission.LIVE_VIEW,
+    "zone.": Permission.LIVE_VIEW,
+    "behavior.": Permission.INCIDENTS_VIEW,
     "notification.": Permission.ALERTS_MANAGE,
 }
 _QUEUE_SIZE = 200

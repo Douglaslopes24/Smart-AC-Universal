@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from backend.database.models import Camera, ObjectTrack, TrackHour
 from backend.detection.state import ENGINE_KEY, STREAM, board
 from backend.detection.visits import Scene, TrackRow
 from backend.tracking.files import photo_path
+from backend.tracking.plane import Plane
 from backend.tracking.store import TrackStore
 from tests.test_recordings_api import add_camera, ago, iso
 
@@ -565,7 +567,16 @@ async def test_what_the_camera_learned_about_the_ground_is_kept(app, admin, visi
     vision.grounds = None
     vision._retire(vision.watches.pop(camera_id))
     await vision.follow()
-    assert vision.watches[camera_id].visits.ground.slope == pytest.approx(ground.slope, rel=0.01)
+    assert vision.watches[camera_id].visits.ground.plane.slope == pytest.approx(ground.plane.slope, rel=0.01)
+
+
+async def test_old_scenes_are_forgotten(app, vision):
+    """As mensagens trazem as cores da roupa de quem passou: não ficam guardadas além de duas horas."""
+    now = round(time.time() * 1000)
+    for age in (3 * 3600, 3600, 0):
+        await app.state.redis.xadd(STREAM, {"c": "c", "d": "{}"}, id=f"{now - age * 1000}-0")
+    await vision.forget_old_scenes()
+    assert await app.state.redis.xlen(STREAM) == 2
 
 
 async def test_service_tells_when_the_model_is_missing(app, admin, vision):
@@ -580,6 +591,7 @@ async def test_results_reach_the_stream_the_panel_and_the_history(app, admin, vi
     camera_id = await add_camera(admin)
     row = passage(camera_id, ago(seconds=5), active=True)
     person = {"id": str(row.id), "n": 1, "kind": "person"}
+    looks = {str(row.id): "ff00"}
     listening = app.state.bus.listen()
     heard: list[dict] = []
 
@@ -589,14 +601,19 @@ async def test_results_reach_the_stream_the_panel_and_the_history(app, admin, vi
 
     tasks = [asyncio.create_task(listen()), asyncio.create_task(vision._publish())]
     await asyncio.sleep(0.1)
-    vision._deliver(Scene(camera_id, 1000.5, [person], [], [row]))
-    vision._deliver(Scene(camera_id, 1000.7, [person], [], []))
-    vision._deliver(Scene(camera_id, 1003, [], [str(row.id)], [replace(row, active=False)]))
+    view = (16 / 9, Plane())
+    vision._deliver(Scene(camera_id, 1000.5, [person], [], [row], *view, looks))
+    vision._deliver(Scene(camera_id, 1000.7, [person], [], [], *view))
+    vision._deliver(Scene(camera_id, 1003, [], [str(row.id)], [replace(row, active=False)], *view))
     await asyncio.sleep(0.3)
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
-    entries = [json.loads(fields["d"]) for _, fields in await app.state.redis.xrange(STREAM)]
+    stream = [fields for _, fields in await app.state.redis.xrange(STREAM)]
+    # As cores da roupa vão à parte, para quem repassa as caixas ao navegador nem chegar a lê-las.
+    assert [json.loads(fields.get("l", "null")) for fields in stream] == [looks, None, None]
+    assert not any("ff00" in fields["d"] for fields in stream)
+    entries = [json.loads(fields["d"]) for fields in stream]
     assert [(item["at"], len(item["tracks"]), item["ended"]) for item in entries] == [
         (1_000_500, 1, []), (1_000_700, 1, []), (1_003_000, 0, [str(row.id)]),
     ]  # fmt: skip

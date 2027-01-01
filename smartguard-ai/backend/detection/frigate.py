@@ -95,6 +95,8 @@ class Tracked:
     visible: bool = True
     still: bool = False
     early: list[tuple[float, Box]] = field(default_factory=list)
+    # As notícias do Frigate não trazem a imagem: sem ela, não há roupa para comparar.
+    look: None = None
 
     @property
     def seen_box(self) -> Box:

@@ -126,8 +126,8 @@ class Trail:
         return (b.x - a.x) * self.height / height, (b.y - a.y) * self.height / height
 
     def _place(self, spot: Spot) -> tuple[float, float] | None:
-        foot = self.ground.foot_of(spot.y - spot.height / 2, spot.height)
-        return self.ground.place(spot.x - self.aspect / 2, foot)
+        foot = self.ground.plane.foot_of(spot.y - spot.height / 2, spot.height)
+        return self.ground.plane.place(spot.x - self.aspect / 2, foot)
 
     def _measure(self, last: Spot, spot: Spot) -> None:
         recent = self._recent
