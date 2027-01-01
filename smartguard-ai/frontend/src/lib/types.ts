@@ -792,3 +792,122 @@ export interface FoundSensor {
   /** Já cadastrado como este sensor. */
   sensor_id: string | null
 }
+
+// ---------------------------------------------------------------- alertas no celular
+
+export type Channel = 'telegram' | 'whatsapp'
+/** O que pode dar errado com a própria vigilância. */
+export type AlertTopic = 'cameras' | 'storage' | 'server'
+
+export interface ChannelStatus {
+  state: IntegrationStatus['state']
+  detail: string | null
+  since: string | null
+  /** As mensagens vão para um servidor de testes. */
+  simulation: boolean
+  /** Quem é o robô ou o número, como o aplicativo respondeu. Vazio enquanto não há resposta. */
+  info: {
+    name?: string | null
+    username?: string | null
+    phone?: string | null
+    /** O pedido de aprovação dos modelos está a caminho. */
+    creating?: boolean
+  }
+}
+
+export interface ChannelState {
+  channel: Channel
+  label: string
+  enabled: boolean
+  has_token: boolean
+  status: ChannelStatus
+}
+
+export interface WhatsAppChannel extends ChannelState {
+  phone_id: string
+  account_id: string
+}
+
+/** Uma mensagem que a Meta precisa aprovar antes de o WhatsApp entregar a qualquer hora. */
+export interface MessageTemplate {
+  kind: string
+  name: string
+  label: string
+  language: string
+  header: 'IMAGE' | 'VIDEO' | null
+  body: string
+  /** O que vai no lugar de cada número, para a Meta entender o modelo. */
+  example: string[]
+  /** Como a Meta responde. Nulo enquanto o modelo não existe na conta. */
+  status: string | null
+  reason: string | null
+}
+
+/** Uma conversa que o robô viu nas últimas 24 horas. */
+export interface TelegramChat {
+  id: string
+  name: string
+  group: boolean
+  username: string | null
+  /** Abriu o robô pelo endereço mostrado no painel. */
+  invited: boolean
+  at: string
+  recipient_id: string | null
+}
+
+export interface RecipientDraft {
+  name: string
+  channel: Channel
+  address: string
+  enabled: boolean
+  min_level: Level
+  /** Tipos de acontecimento que não interessam. */
+  off: string[]
+  /** Vazio quer dizer todas. */
+  camera_ids: string[]
+  schedules: Schedule[]
+  always_critical: boolean
+  system: AlertTopic[]
+  photo: boolean
+  video: boolean
+  can_answer: boolean
+}
+
+export interface Recipient extends RecipientDraft {
+  id: string
+  paused_until: string | null
+  /** Por que as mensagens não chegam a esta pessoa. */
+  problem: string | null
+  last_sent_at: string | null
+}
+
+export interface SentMessage {
+  id: string
+  recipient_id: string | null
+  recipient_name: string
+  channel: Channel
+  kind: 'incident' | 'video' | 'system' | 'test'
+  level: Level
+  title: string
+  /** O texto como foi enviado. Nulo enquanto espera: ele é escrito na hora do envio. */
+  body: string | null
+  happened_at: string
+  incident_id: string | null
+  status: 'waiting' | 'sending' | 'sent' | 'failed' | 'canceled'
+  attempts: number
+  next_at: string
+  error: string | null
+  created_at: string
+  sent_at: string | null
+  media: 'photo' | 'video' | null
+  is_simulation: boolean
+}
+
+export interface AlertSettings {
+  /** Como o painel é aberto no celular de quem recebe. */
+  panel_url: string
+  repeat_minutes: number
+  offline_minutes: number
+  most_per_hour: number
+  history_days: number
+}

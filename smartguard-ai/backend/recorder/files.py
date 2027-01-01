@@ -20,6 +20,9 @@ CLIPS = "clips"
 OPEN = ".open"
 # Existe na pasta de um clipe enquanto a foto dele foi tirada um pouco depois do acontecimento.
 AFTERWARDS = "afterwards"
+# Diferença entre dois instantes em que ninguém mudou de lugar. Acontecimentos próximos dividem um vídeo, e a foto
+# dele é do mais grave. Só serve para apontar o que aconteceu neste mesmo instante.
+SAME_MOMENT = timedelta(milliseconds=300)
 _NAME = re.compile(r"(\d{2})(\d{2})(\d{2})(\d{3})-(\d{1,8})\.ts")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)

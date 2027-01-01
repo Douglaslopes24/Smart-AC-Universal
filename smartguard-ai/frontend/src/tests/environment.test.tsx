@@ -63,7 +63,8 @@ describe('nomes', () => {
   })
 
   it('conta na auditoria o que mudou', () => {
-    const entry = (action: string, details: Record<string, unknown>) => describeAudit({ action, username: 'dono', details } as AuditEntry)
+    const entry = (action: string, details: Record<string, unknown>) =>
+      describeAudit({ action, username: 'dono', entity_id: 'home_assistant', details } as AuditEntry)
     expect(entry('integration.updated', { enabled: true })).toBe('dono configurou a conexão com o Home Assistant')
     expect(entry('integration.updated', { enabled: false })).toBe('dono desligou a conexão com o Home Assistant')
     expect(entry('sensor.created', { name: 'Forno' })).toBe('dono cadastrou o sensor "Forno"')
@@ -225,6 +226,17 @@ describe('fogo, fumaça e água', () => {
     ])
     fake.routes['GET /api/v1/behavior/events'] = () => [200, { items: events, next: null }]
     fake.routes['GET /api/v1/behavior/events/e1'] = () => [200, events[0]]
+    fake.routes['GET /api/v1/behavior/events/e1/scene'] = () => [200, { box: events[0]!.box }]
+  })
+
+  it('não aponta nada em uma foto que é de outro instante', async () => {
+    fake.routes['GET /api/v1/behavior/events/e1/scene'] = reply({ box: null })
+    await openPanel('/analise/comportamento?evento=e1')
+    const box = await screen.findByRole('dialog')
+    fireEvent.load(await within(box).findByRole('img', { name: 'Imagem da câmera Quintal' }))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([address]) => String(address).endsWith('/events/e1/scene'))).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(box.querySelector('[data-region]')).toBeNull()
   })
 
   it('explica que só a câmera viu e, depois, que um sensor confirmou', async () => {
@@ -238,7 +250,7 @@ describe('fogo, fumaça e água', () => {
     const picture = within(box).getByRole('img', { name: 'Imagem da câmera Quintal' })
     expect(picture.getAttribute('src')).toBe('/api/v1/behavior/events/e1/photo.jpg')
     fireEvent.load(picture)
-    expect(box.querySelector<HTMLElement>('[data-region]')!.style.left).toBe('20%')
+    await waitFor(() => expect(box.querySelector<HTMLElement>('[data-region]')!.style.left).toBe('20%'))
 
     events = [burning({ stage: 'confirmed', active: false, title: 'Fogo confirmado', confirmed_at: now() })]
     act(() => tell('behavior.event', { news: 'stage', event: events[0] }))

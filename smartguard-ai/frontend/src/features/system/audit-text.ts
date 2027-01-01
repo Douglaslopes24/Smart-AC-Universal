@@ -2,13 +2,16 @@ import type { AuditEntry } from '@/lib/types'
 
 const roles: Record<string, string> = { admin: 'administrador', operator: 'operador', viewer: 'visualizador' }
 
+const services: Record<string, string> = { home_assistant: 'Home Assistant', telegram: 'Telegram', whatsapp: 'WhatsApp' }
+
 const conclusions: Record<string, string> = { confirmed: 'confirmado', harmless: 'sem risco', mistaken: 'alarme falso' }
 
 /** Frase para cada registro de auditoria. Uma ação desconhecida aparece pelo código, nunca some. */
-export function describeAudit({ action, username, details }: AuditEntry): string {
+export function describeAudit({ action, username, entity_id, details }: AuditEntry): string {
   const who = username ?? 'Sistema'
   const target = typeof details.username === 'string' ? details.username : 'um usuário'
   const name = `"${typeof details.name === 'string' ? details.name : ''}"`
+  const service = services[entity_id ?? ''] ?? entity_id
   const place = typeof details.camera === 'string' ? ` na câmera "${details.camera}"` : ''
   switch (action) {
     case 'setup.completed':
@@ -66,9 +69,21 @@ export function describeAudit({ action, username, details }: AuditEntry): string
     case 'camera.environment_updated':
       return `${who} mudou a busca por fogo, fumaça e água na câmera ${name}`
     case 'integration.updated':
-      return details.enabled === false ? `${who} desligou a conexão com o Home Assistant` : `${who} configurou a conexão com o Home Assistant`
+      return details.enabled === false ? `${who} desligou a conexão com o ${service}` : `${who} configurou a conexão com o ${service}`
     case 'integration.deleted':
-      return `${who} apagou a conexão com o Home Assistant`
+      return `${who} apagou a conexão com o ${service}`
+    case 'integration.templates':
+      return `${who} pediu à Meta a aprovação dos modelos de mensagem`
+    case 'recipient.created':
+      return `${who} cadastrou ${name} para receber alertas`
+    case 'recipient.updated':
+      return `${who} alterou os alertas de ${name}`
+    case 'recipient.deleted':
+      return `${who} tirou ${name} de quem recebe alertas`
+    case 'recipient.tested':
+      return `${who} enviou um teste para ${name}`
+    case 'recipient.paused':
+      return details.until ? `${who} silenciou os alertas de ${name}` : `${who} voltou a enviar alertas para ${name}`
     case 'sensor.created':
       return `${who} cadastrou o sensor ${name}`
     case 'sensor.updated':

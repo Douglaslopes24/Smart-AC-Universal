@@ -10,7 +10,7 @@ from backend.behavior import history
 from backend.core.clock import utcnow
 from backend.core.ids import uuid7
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack, ZoneVisit
-from backend.recorder.files import clip_folder
+from backend.recorder.files import AFTERWARDS, clip_folder
 from backend.tracking.files import photo_path
 from tests.test_recordings_api import add_camera, ago, iso
 
@@ -171,6 +171,35 @@ async def test_the_moment_remains_after_the_passage_expires(app, admin, settings
     period = {"camera_id": str(gate), "from": iso(at - timedelta(hours=1)), "to": iso(at + timedelta(hours=1))}
     marks = (await admin.get(f"{API}/events/marks", params=period)).json()
     assert [mark["clip_id"] for mark in marks] == [str(clip.id)]
+
+
+async def test_the_outline_only_goes_on_a_photo_of_that_very_moment(app, admin, new_browser, settings):
+    """Acontecimentos próximos dividem um vídeo, e a foto dele é de um só. A primeira pode ter vindo atrasada."""
+    gate, at = await add_camera(admin), ago(minutes=5)
+    clip = Clip(
+        id=uuid7(), camera_id=gate, camera_name="Portão", kind="event", status="waiting", occurred_at=at,
+        started_at=at - timedelta(seconds=15), ended_at=at + timedelta(seconds=45), details={},
+    )  # fmt: skip
+    person = happened(gate, at + timedelta(milliseconds=200), clip_id=clip.id)
+    later = happened(gate, at + timedelta(seconds=9), clip_id=clip.id)
+    fire = happened(gate, at, "fire", track_id=None, kind="fire", clip_id=clip.id, box=[0.1, 0.5, 0.2, 0.2])
+    alone = happened(gate, at)
+    await store(app, clip)
+    await store(app, person, later, fire, alone)
+    viewer = await member(admin, new_browser, "viewer")
+
+    async def outlines():
+        answers = [await viewer.get(f"{API}/events/{event.id}/scene") for event in (person, later, fire, alone)]
+        return [answer.json()["box"] for answer in answers]
+
+    assert await outlines() == [person.box, None, fire.box, None]
+    # Tirada ao vivo, segundos depois: a pessoa já andou, e o fogo continua no mesmo lugar.
+    mark = clip_folder(clip.id, clip.created_at) / AFTERWARDS
+    await picture(settings, mark, b"")
+    assert await outlines() == [None, None, fire.box, None]
+    await asyncio.to_thread((settings.data_dir / mark).unlink)
+    assert await outlines() == [person.box, None, fire.box, None]
+    assert (await viewer.get(f"{API}/events/{uuid7()}/scene")).status_code == 404
 
 
 async def test_marks_and_counts(app, admin):

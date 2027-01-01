@@ -7,14 +7,13 @@ import shutil
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import timedelta
 from pathlib import Path
 
 from backend.cameras.media import CameraUnreachableError
 from backend.core.process import ProcessTimeoutError, run
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
 from backend.notifications.delivery import Video
-from backend.recorder.files import AFTERWARDS, clip_folder
+from backend.recorder.files import AFTERWARDS, SAME_MOMENT, clip_folder
 from backend.tracking.files import photo_path
 
 logger = logging.getLogger(__name__)
@@ -30,8 +29,6 @@ _MOST_BYTES = 120 * 1024**2
 _COLORS = {"critical": "0xE5484D", "suspect": "0xE8833A", "attention": "0xE2B53E", "info": "0x5B8DEF"}
 # A partir de quantas vezes vale mostrar a pessoa ampliada.
 _WORTH = 1.5
-# Diferença entre dois instantes em que ninguém mudou de lugar.
-_SAME = timedelta(milliseconds=300)
 
 
 class MediaDesk:
@@ -68,7 +65,7 @@ class MediaDesk:
         """A câmera inteira no instante do acontecimento. O vídeo pode ser dividido com outro, de outra hora."""
         folder = self.folder(clip)
         photo = folder / "photo.jpg"
-        if abs(event.occurred_at - clip.occurred_at) <= _SAME:
+        if abs(event.occurred_at - clip.occurred_at) <= SAME_MOMENT:
             return photo if photo.exists() and not (folder / AFTERWARDS).exists() else None
         if clip.status != "ready" or clip.missing_ms:
             return None

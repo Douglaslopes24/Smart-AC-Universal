@@ -1,21 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, LoadError, Loading, Notice, Panel, Status, Switch, TextField, useConfirm, useToast, type Tone } from '@/components/ui'
+import { Button, LoadError, Loading, Notice, Panel, Status, Switch, TextField, useConfirm, useToast } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
 import { HOME_URL, useFoundSensors, useHomeAssistant } from '@/lib/environment'
 import { ago, number } from '@/lib/format'
-import type { HomeAssistant, IntegrationStatus } from '@/lib/types'
+import type { HomeAssistant } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
 import { useNow } from '@/lib/use-now'
-
-const looks: Record<IntegrationStatus['state'], { tone: Tone; label: string }> = {
-  online: { tone: 'ok', label: 'Conectado' },
-  connecting: { tone: 'neutral', label: 'Conectando' },
-  off: { tone: 'neutral', label: 'Desligado' },
-  error: { tone: 'critical', label: 'Sem conexão' },
-  unknown: { tone: 'attention', label: 'Serviço sem resposta' },
-}
+import { connections } from '../connection-look'
 
 function Connection({ home, refresh, set }: { home: HomeAssistant; refresh: () => void; set: (value: HomeAssistant) => void }) {
   const toast = useToast()
@@ -25,7 +18,7 @@ function Connection({ home, refresh, set }: { home: HomeAssistant; refresh: () =
   const [draft, setDraft] = useState({ enabled: home.has_token ? home.enabled : true, address: home.address, verify_tls: home.verify_tls, token: '' })
   const change = (values: Partial<typeof draft>) => setDraft((old) => ({ ...old, ...values }))
   const { status } = home
-  const look = looks[status.state]
+  const look = connections[status.state]
   const save = useMutation({
     mutationFn: () => api.put<HomeAssistant>(HOME_URL, { ...draft, token: draft.token.trim() || null }),
     onSuccess: (value) => {

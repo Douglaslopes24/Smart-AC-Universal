@@ -23,6 +23,9 @@ const EnvironmentSection = lazy(() => import('@/features/settings/environment/En
 const HomeAssistantSection = lazy(() =>
   import('@/features/settings/environment/HomeAssistantSection').then((m) => ({ default: m.HomeAssistantSection })),
 )
+const AlertsSection = lazy(() => import('@/features/settings/alerts/AlertsSection').then((m) => ({ default: m.AlertsSection })))
+const TelegramSection = lazy(() => import('@/features/settings/alerts/TelegramSection').then((m) => ({ default: m.TelegramSection })))
+const WhatsAppSection = lazy(() => import('@/features/settings/alerts/WhatsAppSection').then((m) => ({ default: m.WhatsAppSection })))
 const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').then((m) => ({ default: m.GeneralSection })))
 const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
 const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
@@ -104,6 +107,9 @@ const router = createBrowserRouter([
               { path: 'risco', element: <RiskSection /> },
               { path: 'ambiente', element: <EnvironmentSection /> },
               { path: 'home-assistant', element: <HomeAssistantSection /> },
+              { path: 'alertas', element: <AlertsSection /> },
+              { path: 'telegram', element: <TelegramSection /> },
+              { path: 'whatsapp', element: <WhatsAppSection /> },
               { path: 'armazenamento', element: <StorageSection /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },

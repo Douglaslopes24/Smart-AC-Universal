@@ -16,12 +16,14 @@ from backend.api.routers import (
     auth,
     behavior,
     cameras,
+    channels,
     clips,
     devices,
     environments,
     health,
     incidents,
     live,
+    notifications,
     recordings,
     sensors,
     setup,
@@ -104,7 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     for module in (
         health, setup, auth, users, system, environments, devices, cameras, zones, live, recordings, clips, tracks,
-        behavior, sensors, incidents,
+        behavior, sensors, incidents, channels, notifications,
     ):  # fmt: skip
         app.include_router(module.router)
     app.include_router(websocket.router)

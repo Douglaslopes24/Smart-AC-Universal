@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+import json
 import subprocess
 import uuid
 from datetime import timedelta
@@ -10,6 +11,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
+from backend.cameras import state as cameras_state
 from backend.core.clock import utcnow
 from backend.core.crypto import encrypt
 from backend.core.ids import uuid7
@@ -104,8 +106,6 @@ class Service:
         return all(row.status not in ("waiting", "sending") for row in await self.rows())
 
     async def status(self, channel: str) -> dict:
-        import json
-
         return json.loads(await self.app.state.redis.get(state.status_key(channel)) or "{}")
 
     async def online(self, channel: str = "telegram") -> bool:
@@ -369,9 +369,9 @@ async def test_silence_for_an_hour_does_not_hold_back_a_fire(app, admin, service
 
 
 async def test_who_writes_to_the_bot_appears_in_the_panel(app, admin, service):
-    import json
-
-    await add_camera(admin)
+    gate = await add_camera(admin)
+    await add_camera(admin, "Quintal")
+    await cameras_state.board.write(app.state.redis, {gate: {"status": "online"}})
     await service.connect()
     await service.until(service.online)
     chats = lambda: app.state.redis.hgetall(state.CHATS_KEY)  # noqa: E731
@@ -398,7 +398,9 @@ async def test_who_writes_to_the_bot_appears_in_the_panel(app, admin, service):
     await service.until(lambda: len(service.telegram.sent(654)) == 2)
     text = told(service.telegram.sent(654)[1])
     assert "SMARTGUARD AI · Casa de Teste" in text
-    assert "Câmeras: 1 de 1 no ar" in text
+    # Sem notícia de uma câmera, não dá para dizer que ela está bem.
+    assert "Câmeras: 1 de 2 no ar" in text
+    assert "Sem imagem: Quintal" in text
     assert "Risco agora: nenhum incidente aberto" in text
     # Conversa de grupo que não é com o robô.
     service.telegram.write(GROUP, "bom dia", group="Família")

@@ -14,6 +14,7 @@ import { EventPhoto, ExperimentalBadge, LevelLabel, sourceOf } from '../behavior
 import { EventDialog } from '../behavior/EventDialog'
 import { EventScene, EventVideo } from '../behavior/EventMedia'
 import { SimulationBadge } from '../cameras/camera-status'
+import { Messages } from '../settings/alerts/Messages'
 import { Explanation } from './Explanation'
 import { incidentPeriod } from './incident-look'
 import { ReviewPanel } from './ReviewPanel'
@@ -164,11 +165,28 @@ function Places({ incident }: { incident: Incident }) {
   )
 }
 
+/** Quem foi avisado no celular. Só para quem cuida dos alertas, porque mostra o nome das pessoas. */
+function Told({ incident }: { incident: Incident }) {
+  return (
+    <Panel
+      title="Alertas enviados"
+      actions={
+        <Link to="/configuracoes/alertas" className="font-medium text-lens underline underline-offset-4">
+          Ajustar
+        </Link>
+      }
+    >
+      <Messages filters={{ incident_id: incident.id }} empty={<p className="text-soft">Ninguém recebeu este incidente no celular.</p>} />
+    </Panel>
+  )
+}
+
 function Body({ incident }: { incident: IncidentDetail }) {
   const { timeline, lead } = incident
   // Fica no que estava à vista: trocar o vídeo sozinho, no meio, atrapalharia quem está olhando.
   const [shown, setShown] = useState(lead?.id ?? timeline[0]?.id)
   const [more, setMore] = useState(false)
+  const can = useCan()
   const media = useRef<HTMLDivElement>(null)
   const event = timeline.find((item) => item.id === shown) ?? lead ?? timeline[0]
   const show = (id: string) => {
@@ -193,6 +211,7 @@ function Body({ incident }: { incident: IncidentDetail }) {
           <Explanation incident={incident} />
           {timeline.length > 1 && event && <Timeline events={timeline} shown={event.id} onShow={show} />}
           <Places incident={incident} />
+          {can('alerts.manage') && <Told incident={incident} />}
         </div>
       </div>
       {event && <EventDialog id={more ? event.id : null} known={event} onClose={() => setMore(false)} alone />}

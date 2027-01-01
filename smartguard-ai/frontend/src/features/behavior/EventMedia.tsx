@@ -36,9 +36,17 @@ export function EventVideo({ event, still }: { event: BehaviorEvent; still?: boo
 /** A imagem inteira do momento, com um contorno no que chamou a atenção. */
 export function EventScene({ event }: { event: BehaviorEvent }) {
   const can = useCan()
-  const { box, clip_id } = event
-  const src = clip_id && (can('recordings.view') ? clipFile(clip_id, 'photo.jpg') : eventPhoto(event.id))
+  const { id, clip_id } = event
+  const src = clip_id && (can('recordings.view') ? clipFile(clip_id, 'photo.jpg') : eventPhoto(id))
   const photo = usePhoto(src, photoComing(event.occurred_at))
+  // A foto pode ser de outro acontecimento do mesmo vídeo. Só o servidor sabe se o contorno cabe nesta que abriu.
+  const { data: scene } = useQuery({
+    queryKey: ['behavior-scene', id, photo.url],
+    queryFn: () => api.get<{ box: BehaviorEvent['box'] }>(`/behavior/events/${id}/scene`),
+    enabled: event.box !== null && photo.open,
+    staleTime: 0,
+  })
+  const box = scene?.box
   if (!src || photo.missing) return null
   return (
     <figure className="relative overflow-hidden rounded-field bg-black">

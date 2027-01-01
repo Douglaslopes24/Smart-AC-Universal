@@ -1,4 +1,6 @@
-import { Building2, Cctv, Flame, Gauge, HardDrive, HouseWifi, ScanSearch, Shapes, TriangleAlert, UsersRound } from 'lucide-react'
+import {
+  BellRing, Building2, Cctv, Flame, Gauge, HardDrive, HouseWifi, MessageCircle, ScanSearch, Send, Shapes, TriangleAlert, UsersRound,
+} from 'lucide-react'
 import { Navigate, NavLink, Outlet } from 'react-router-dom'
 import { PageHeader } from '@/components/ui'
 import { allowed } from '@/layout/navigation'
@@ -13,6 +15,9 @@ const sections = [
   { to: 'comportamento', label: 'Comportamento', icon: TriangleAlert, permissions: ['settings.manage'] },
   { to: 'risco', label: 'Nota de risco', icon: Gauge, permissions: ['settings.manage'] },
   { to: 'ambiente', label: 'Fogo, fumaça e água', icon: Flame, permissions: ['settings.manage'] },
+  { to: 'alertas', label: 'Alertas', icon: BellRing, permissions: ['alerts.manage'] },
+  { to: 'telegram', label: 'Telegram', icon: Send, permissions: ['settings.manage'] },
+  { to: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, permissions: ['settings.manage'] },
   { to: 'home-assistant', label: 'Home Assistant', icon: HouseWifi, permissions: ['settings.manage'] },
   { to: 'armazenamento', label: 'Armazenamento', icon: HardDrive, permissions: ['settings.manage'] },
   { to: 'local', label: 'Local', icon: Building2, permissions: ['settings.manage'] },

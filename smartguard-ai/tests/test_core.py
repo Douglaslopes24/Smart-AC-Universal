@@ -109,6 +109,6 @@ print(json.dumps([sorted(SECTIONS), sorted(OPTIONS), sorted(heavy)]))
         [sys.executable, "-c", code], env=environment, capture_output=True, text=True, check=True
     )
     sections, options, heavy = json.loads(answer.stdout)
-    assert sections == ["behavior", "detection", "environment", "general", "recording", "risk"]
+    assert sections == ["alerts", "behavior", "detection", "environment", "general", "recording", "risk"]
     assert options == ["behavior", "detection", "environment", "recording", "risk"]
     assert heavy == []

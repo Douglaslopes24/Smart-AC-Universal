@@ -1,5 +1,6 @@
 """Os acontecimentos, de comportamento e do ambiente: lista, detalhes, fotos e contagens."""
 
+import asyncio
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -22,7 +23,7 @@ from backend.behavior.policy import CAMERA_RULES  # também registra os ajustes 
 from backend.behavior.registry import OCCURRENCES
 from backend.core.clock import utcnow
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
-from backend.recorder.files import clip_folder
+from backend.recorder.files import AFTERWARDS, SAME_MOMENT, clip_folder
 from backend.risk_engine.assessment import Theme, theme_of
 from backend.risk_engine.levels import LEVELS, Level
 from backend.risk_engine.policy import WEIGHTS  # também registra os ajustes da nota no painel
@@ -205,6 +206,24 @@ async def _get(session: DbSession, event_id: UUID) -> BehaviorEvent:
 @router.get("/events/{event_id}")
 async def read_event(event_id: UUID, _: Viewer, session: DbSession) -> EventOut:
     return event_out(await _get(session, event_id))
+
+
+class SceneOut(Output):
+    # Onde desenhar o contorno na imagem inteira. Nulo quando ela é de outro instante.
+    box: list[float] | None
+
+
+@router.get("/events/{event_id}/scene")
+async def scene(event_id: UUID, _: Viewer, session: DbSession, settings: AppSettings) -> SceneOut:
+    """Diz se a foto do vídeo serve para apontar o que aconteceu. Ela pode ser de outro acontecimento, ou ter sido
+    tirada ao vivo, segundos depois: até lá uma pessoa já andou, mas um fogo não."""
+    event = await _get(session, event_id)
+    clip = await session.get(Clip, event.clip_id) if event.clip_id else None
+    if clip is None or abs(clip.occurred_at - event.occurred_at) > SAME_MOMENT:
+        return SceneOut(box=None)
+    mark = settings.data_dir / clip_folder(clip.id, clip.created_at) / AFTERWARDS
+    moved = event.track_id is not None and await asyncio.to_thread(mark.exists)
+    return SceneOut(box=None if moved else event.box)
 
 
 @router.get("/events/{event_id}/photo.jpg", response_class=Response)

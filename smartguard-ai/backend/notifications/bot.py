@@ -190,7 +190,7 @@ class Bot:
                 query = query.where(Camera.id.in_(recipient.camera_ids))
             cameras = [*await session.execute(query)]
             risk = await history.now(session, _midnight(now, place.zone))
-        down = [name for number, name in cameras if statuses.get(str(number), {}).get("status") == "offline"]
+        down = [name for number, name in cameras if statuses.get(str(number), {}).get("status") != "online"]
         fields = [("Câmeras", f"{len(cameras) - len(down)} de {len(cameras)} no ar" if cameras else "nenhuma")]
         if down:
             fields.append(("Sem imagem", listed(down)))

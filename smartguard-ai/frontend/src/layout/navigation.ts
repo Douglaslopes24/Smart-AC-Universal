@@ -20,5 +20,8 @@ export const navigation: NavItem[] = [
   { to: '/gravacoes', label: 'Gravações', icon: History, permissions: ['recordings.view'] },
   { to: '/analise', label: 'Análise', icon: ChartColumn, permissions: ['analytics.view', 'incidents.view'] },
   { to: '/sistema', label: 'Sistema', icon: ServerCog, permissions: ['audit.view'] },
-  { to: '/configuracoes', label: 'Configurações', icon: SlidersHorizontal, permissions: ['cameras.manage', 'zones.manage', 'settings.manage', 'users.manage'] },
+  {
+    to: '/configuracoes', label: 'Configurações', icon: SlidersHorizontal,
+    permissions: ['cameras.manage', 'zones.manage', 'alerts.manage', 'settings.manage', 'users.manage'],
+  },
 ]
