@@ -52,6 +52,8 @@ class Who:
     kind: str
     since: float
     box: list[float] | None
+    # Só para o que anda de uma câmera para outra: aquela em que o acontecimento começou.
+    camera: str | None = None
 
 
 @dataclass(slots=True)

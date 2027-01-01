@@ -10,7 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -18,11 +18,12 @@ from pydantic import TypeAdapter, ValidationError
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
-from backend.behavior import events
+from backend.behavior import events, journey
+from backend.behavior.journey import Journeys, Place, Seen
 from backend.behavior.ledger import Change
 from backend.behavior.policy import BehaviorSettings, camera_plan
 from backend.behavior.scene import SILENCE, CameraScene, Memory, Visit
-from backend.behavior.store import EventStore, event_row, hour_profiles
+from backend.behavior.store import EventStore, event_row, hour_profiles, visit_row
 from backend.core.config import Settings
 from backend.database.models import Camera, Sensor, Zone
 from backend.detection.policy import DetectionSettings
@@ -31,8 +32,12 @@ from backend.environmental import state as environment
 from backend.environmental.policy import EnvironmentSettings, place_plan, sensor_plan
 from backend.environmental.surroundings import Notice, Surroundings
 from backend.recorder import clips
+from backend.risk_engine import view
+from backend.risk_engine.incidents import IncidentNews
+from backend.risk_engine.policy import RiskSettings, risk_plan
 from backend.system import settings as system_settings
 from backend.workers.base import Worker
+from backend.zones.schedule import covered
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +50,17 @@ _BATCH = 200
 _SNAPSHOT_SECONDS = 5
 _RELOAD_SECONDS = 60
 _PROFILE_SECONDS = 1800
+_CLOSE_SECONDS = 10
 # Avisos que mudam o que observar.
 _CHANGES = {"zone.changed", "camera.changed", "settings.updated", "sensor.changed", "environment.changed"}
 _memory: TypeAdapter[Memory] = TypeAdapter(Memory)
+_journeys: TypeAdapter[journey.Memory] = TypeAdapter(journey.Memory)
+_JOURNEYS = "journeys"
+
+
+def _people(scene: CameraScene) -> list[Seen]:
+    people = (subject for subject in scene.memory.subjects.values() if subject.group == "person")
+    return [Seen(subject.id, subject.since, subject.spot.at, subject.still) for subject in people]
 
 
 class EngineWorker(Worker):
@@ -59,6 +72,7 @@ class EngineWorker(Worker):
         self.visit_days = DetectionSettings().history_days
         self.scenes: dict[str, CameraScene] = {}
         self.around = Surroundings()
+        self.journeys = Journeys(self._place)
         self.store = EventStore(self.db)
         # Até onde já leu de cada fila.
         self.positions = {STREAM: "0", environment.STREAM: "0"}
@@ -72,6 +86,7 @@ class EngineWorker(Worker):
         self._troubled: set[str] = set()
         self._snapshot_at = float("-inf")
         self._profiles_at = float("-inf")
+        self._closed_at = float("-inf")
 
     async def run(self) -> None:
         await self._until_done(self._start)
@@ -106,8 +121,8 @@ class EngineWorker(Worker):
         await self._restore()
         await self.store.recover()
         for camera_id, scene in self.scenes.items():
-            for item in scene.underway():
-                self.store.put(UUID(camera_id), item)
+            self._keep(camera_id, scene.underway())
+        self._travel(self.journeys.underway())
         self._notice(self.around.underway())
 
     async def _listen(self) -> None:
@@ -122,6 +137,7 @@ class EngineWorker(Worker):
             self.options = await system_settings.load(session, "behavior", BehaviorSettings)
             self.visit_days = (await system_settings.load(session, "detection", DetectionSettings)).history_days
             hazards = await system_settings.load(session, "environment", EnvironmentSettings)
+            risk = await system_settings.load(session, "risk", RiskSettings)
             timezone = (await system_settings.load_general(session)).timezone
             cameras = [*await session.scalars(select(Camera).order_by(Camera.position, Camera.name))]
             sensors = [*await session.scalars(select(Sensor).where(Sensor.enabled).order_by(Sensor.id))]
@@ -134,7 +150,10 @@ class EngineWorker(Worker):
                 profiles = await hour_profiles(session, timezone)
                 self._profiles_at = time.monotonic()
         self._zone = ZoneInfo(timezone)
+        self.journeys.cameras, self.journeys.seconds = self.options.cameras, self.options.cameras_minutes * 60
         self.store.clip_level = self.options.clip_level
+        self.store.book.plan = risk_plan(risk, cameras, self._zone)
+        self.store.book.environment_gap = timedelta(minutes=hazards.confirm_minutes)
         plans = {str(camera.id): camera_plan(camera, zones.get(camera.id, []), self.options) for camera in cameras}
         for camera_id in [*self.scenes]:
             if camera_id not in plans:
@@ -154,6 +173,15 @@ class EngineWorker(Worker):
 
     def _clock(self, seconds: float) -> datetime:
         return datetime.fromtimestamp(seconds, tz=self._zone)
+
+    def _place(self, camera_id: str, at: float) -> Place | None:
+        """Como uma câmera participa da contagem de quem circula por várias."""
+        scene = self.scenes.get(camera_id)
+        if scene is None:
+            return None
+        plan = scene.plan
+        counts = plan.enabled and "touring" not in plan.off and covered(plan.schedules, self._clock(at))
+        return Place(plan.name, plan.level, plan.notify, counts)
 
     # ------------------------------------------------------------ leitura
 
@@ -184,40 +212,54 @@ class EngineWorker(Worker):
         scene = self.scenes.get(camera_id)
         if scene is None:
             return
+        found: list[Change | Visit] = []
         try:
             looks = json.loads(fields["l"]) if "l" in fields else None
-            self._keep(camera_id, scene.hear(json.loads(fields["d"]), looks))
+            found.extend(scene.hear(json.loads(fields["d"]), looks))
+            self._travel(self.journeys.see(camera_id, scene.memory.heard, _people(scene)))
         except Exception:
             # Uma mensagem estragada não pode parar a análise das outras câmeras.
             if camera_id not in self._troubled:
                 self._troubled.add(camera_id)
                 logger.exception("As posições da câmera %s não puderam ser analisadas", scene.plan.name)
-            return
-        self._troubled.discard(camera_id)
-        self._changed.add(camera_id)
+        else:
+            self._troubled.discard(camera_id)
+            self._changed.add(camera_id)
+        # Depois de saber quem é quem entre as câmeras.
+        self._keep(camera_id, found)
 
     def _keep(self, camera_id: str, items: Iterable[Change | Visit]) -> None:
         for item in items:
-            self.store.put(UUID(camera_id), item)
-            # O histórico das zonas pode esperar um segundo. Um acontecimento, não.
-            if isinstance(item, Change) and item.news != "update":
-                self._news.set()
+            if isinstance(item, Visit):
+                # O histórico das zonas pode esperar um segundo. Um acontecimento, não.
+                self.store.put_visit(visit_row(UUID(camera_id), item))
+            else:
+                self._put(camera_id, item)
+
+    def _travel(self, changes: Iterable[Change]) -> None:
+        """O que aconteceu entre uma câmera e outra fica na câmera em que começou."""
+        for change in changes:
+            self._put(change.occurrence.who.camera, change)
 
     def _notice(self, notices: Iterable[Notice]) -> None:
         """O que mudou no ambiente."""
         for item in notices:
-            camera_id = UUID(item.camera_id) if item.camera_id else None
-            self.store.put_event(
-                event_row(camera_id, item.change, UUID(item.sensor_id) if item.sensor_id else None)
-            )
-            if item.change.news != "update":
-                self._news.set()
+            self._put(item.camera_id, item.change, item.sensor_id)
+
+    def _put(self, camera_id: str | None, change: Change, sensor_id: str | None = None) -> None:
+        camera, sensor = UUID(camera_id) if camera_id else None, UUID(sensor_id) if sensor_id else None
+        track = change.occurrence.who.track
+        person = self.journeys.of(track) if track else None
+        self.store.put_event(event_row(camera, change, sensor=sensor, person=person))
+        if change.news != "update":
+            self._news.set()
 
     async def notice_silence(self) -> None:
         """Câmera que caiu ou foi desligada: quem estava em cena não está mais à vista."""
         if not self.up_to_date:
             return
         self._notice(self.around.tick(time.time()))
+        self._travel(self.journeys.check(time.time()))
         for camera_id, scene in self.scenes.items():
             if scene.memory.subjects and time.time() - scene.memory.heard > SILENCE:
                 self._keep(camera_id, scene.silence())
@@ -228,6 +270,8 @@ class EngineWorker(Worker):
         for camera_id, scene in self.scenes.items():
             if self.up_to_date and scene.forget(time.time()):
                 self._changed.add(camera_id)
+        if self.up_to_date:
+            self.journeys.forget(time.time())
 
     # ------------------------------------------------------------ gravação
 
@@ -243,15 +287,27 @@ class EngineWorker(Worker):
             state = self._snapshot(changed, around)
         try:
             async for saved in self.store.save():
+                if isinstance(saved, IncidentNews):
+                    await self._tell(saved)
+                    continue
                 await self.bus.publish(events.UPDATED, {"news": saved.news, "event": events.summary(saved.event)})
                 if saved.clip is not None:
                     await self.bus.publish(clips.REQUESTED, {"id": saved.clip})
             if state:
                 await self._write(state, changed | around)
+            # Com leitura atrasada, a continuação de um incidente pode ainda estar na fila.
+            if self.up_to_date and time.monotonic() - self._closed_at >= _CLOSE_SECONDS:
+                self._closed_at = time.monotonic()
+                for closed in await self.store.close_incidents():
+                    await self._tell(closed)
         except BaseException:
             self._changed |= changed
             self.around.changed |= around
             raise
+
+    async def _tell(self, item: IncidentNews) -> None:
+        incident = view.summary(item.incident, item.lead)
+        await self.bus.publish(view.UPDATED, {"news": item.news, "incident": incident})
 
     def _snapshot(self, changed: set[str], around: set[str]) -> dict[str, str]:
         memories = {
@@ -261,6 +317,7 @@ class EngineWorker(Worker):
         }
         return {
             **memories, **self.around.dump(around), "version": _STATE_VERSION,
+            _JOURNEYS: _journeys.dump_json(self.journeys.memory).decode(),
             "position": self.positions[STREAM], "around": self.positions[environment.STREAM],
         }  # fmt: skip
 
@@ -277,6 +334,12 @@ class EngineWorker(Worker):
         state = await self.redis.hgetall(STATE_KEY)
         self.positions = {STREAM: state.pop("position", "0"), environment.STREAM: state.pop("around", "0")}
         known = state.pop("version", None) == _STATE_VERSION
+        travels = state.pop(_JOURNEYS, None)
+        if travels and known:
+            try:
+                self.journeys.memory = _journeys.validate_json(travels)
+            except ValidationError:
+                logger.warning("O caminho de quem andava entre as câmeras é de outra versão e foi descartado")
         for name in filter(self.around.owns, [*state]):
             self.around.restore(name, state.pop(name))
         for camera_id, raw in state.items():

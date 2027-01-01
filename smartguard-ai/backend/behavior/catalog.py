@@ -53,6 +53,11 @@ BEHAVIORS: dict[str, Behavior] = {
             "repeated", "Passagens repetidas", "Alguém com roupa parecida passou várias vezes pela mesma zona."
         ),
         Behavior("roaming", "Circulação por várias áreas", "Alguém passou por várias zonas em pouco tempo."),
+        Behavior(
+            "touring",
+            "Circulação por várias câmeras",
+            "Alguém sozinho no local andou por várias câmeras e voltou a alguma delas.",
+        ),
         Behavior("vehicle", "Aproximação de veículo", "Um veículo chegou e parou em uma zona.", level="info"),
         Behavior(
             "unusual", "Movimento fora do comum", "Alguém apareceu em um horário em que quase nunca há ninguém."

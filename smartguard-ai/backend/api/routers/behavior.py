@@ -24,6 +24,7 @@ from backend.core.clock import utcnow
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
 from backend.recorder.files import clip_folder
 from backend.risk_engine.levels import LEVELS, Level
+from backend.risk_engine.policy import WEIGHTS  # também registra os ajustes da nota no painel
 from backend.system.settings import load_general
 from backend.tracking.files import photo_path
 
@@ -44,6 +45,8 @@ class RuleOut(Output):
     family: Family
     # Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles.
     by_camera: bool
+    # Quanto soma à nota de risco, se ninguém mudou.
+    points: int
 
 
 class EventOut(Output):
@@ -73,6 +76,7 @@ class EventOut(Output):
     box: list[float] | None
     details: dict[str, Any]
     clip_id: UUID | None
+    incident_id: UUID | None
     title: str
     text: str
 
@@ -116,13 +120,13 @@ async def rules(_: Viewer) -> list[RuleOut]:
     return [
         RuleOut(
             key=item.key, label=item.label, description=item.description, experimental=item.experimental,
-            family=item.family, by_camera=item.key in CAMERA_RULES,
+            family=item.family, by_camera=item.key in CAMERA_RULES, points=WEIGHTS[item.key],
         )
         for item in OCCURRENCES.values()
     ]  # fmt: skip
 
 
-def _cursor(value: str) -> tuple[datetime, UUID]:
+def read_cursor(value: str) -> tuple[datetime, UUID]:
     try:
         at, _, event_id = value.partition("_")
         return datetime.fromisoformat(at), UUID(event_id)
@@ -146,7 +150,7 @@ async def list_events(
     """``level`` é o menor nível que interessa."""
     rows = await history.page(
         session, camera_id=camera_id, zone_id=zone_id, rules=rule, level=level, since=since, until=until,
-        after=_cursor(cursor) if cursor else None, limit=limit + 1,
+        after=read_cursor(cursor) if cursor else None, limit=limit + 1,
     )  # fmt: skip
     items = [event_out(row) for row in rows[:limit]]
     more = len(rows) > limit

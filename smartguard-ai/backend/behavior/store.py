@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, literal_column, select, text, update
+from sqlalchemy import ColumnElement, and_, delete, exists, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,10 +23,12 @@ from backend.behavior.scene import Visit
 from backend.behavior.text import title
 from backend.core.clock import utcnow
 from backend.core.ids import named_uuid7
-from backend.database.models import BehaviorEvent, Camera, Clip, Sensor, Zone, ZoneVisit
+from backend.database.models import BehaviorEvent, Camera, Clip, Incident, Sensor, Zone, ZoneVisit
 from backend.database.session import Database
 from backend.recorder import clips, policy
+from backend.risk_engine.incidents import Entry, IncidentBook, IncidentNews
 from backend.risk_engine.levels import Level, at_least
+from backend.risk_engine.retention import is_kept
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,7 @@ _MAX_PENDING = 20_000
 _CLIP_GROWTH = timedelta(seconds=60)
 _PROFILE_DAYS = 60
 # O que muda em um acontecimento depois de criado.
-_CHANGING = ("stage", "level", "notify", "ended_at", "active", "confirmed_at", "details")
+_CHANGING = ("stage", "level", "notify", "ended_at", "active", "confirmed_at", "details", "person_id")
 
 # Um dia só conta como observado se alguma câmera viu alguma coisa: com o computador desligado, ninguém foi visto.
 _PROFILES = text("""
@@ -71,6 +73,8 @@ class EventRow:
     news: News
     occurrence: Occurrence
     sensor_id: uuid.UUID | None = None
+    # A mesma pessoa em câmeras diferentes. Ver ``behavior.journey``.
+    person: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,13 +94,16 @@ class Saved:
     clip: uuid.UUID | None = None
 
 
-def event_row(camera_id: uuid.UUID | None, change: Change, sensor_id: uuid.UUID | None = None) -> EventRow:
+def event_row(
+    camera_id: uuid.UUID | None, change: Change, *, sensor: uuid.UUID | None = None, person: str | None = None
+) -> EventRow:
     """O começo da passagem é o que há de mais estável: não depende de onde a leitura recomeçou."""
     entry = change.occurrence
-    source = entry.who.track or sensor_id or camera_id
+    source = entry.who.track or sensor or camera_id
     event_id = named_uuid7(entry.who.since, "event", change.key, source, entry.number)
     # A cópia congela os números. O motor continua mudando o original.
-    return EventRow(event_id, camera_id, change.news, replace(entry), sensor_id)
+    who = uuid.UUID(person) if person else None
+    return EventRow(event_id, camera_id, change.news, replace(entry), sensor, who)
 
 
 def visit_row(camera_id: uuid.UUID, visit: Visit) -> VisitRow:
@@ -113,20 +120,17 @@ def _merged(older: EventRow, newer: EventRow) -> EventRow:
 class EventStore:
     db: Database
     clip_level: Level = "attention"
+    book: IncidentBook = field(default_factory=IncidentBook)
     events: OrderedDict[uuid.UUID, EventRow] = field(default_factory=OrderedDict)
     visits: OrderedDict[uuid.UUID, VisitRow] = field(default_factory=OrderedDict)
     _warned: bool = False
 
-    def put(self, camera_id: uuid.UUID, item: Change | Visit) -> None:
-        """Só a versão mais nova de cada registro interessa."""
-        if isinstance(item, Visit):
-            visit = visit_row(camera_id, item)
-            self.visits[visit.id] = visit
-            self._limit()
-        else:
-            self.put_event(event_row(camera_id, item))
+    def put_visit(self, visit: VisitRow) -> None:
+        self.visits[visit.id] = visit
+        self._limit()
 
     def put_event(self, event: EventRow) -> None:
+        """Só a versão mais nova de cada registro interessa."""
         older = self.events.get(event.id)
         self.events[event.id] = _merged(older, event) if older else event
         self._limit()
@@ -138,7 +142,7 @@ class EventStore:
                 self._warned = True
                 logger.error("O banco está fora do ar há muito tempo e parte do histórico está sendo perdida")
 
-    async def save(self) -> AsyncIterator[Saved]:
+    async def save(self) -> AsyncIterator[Saved | IncidentNews]:
         """Grava o que está esperando. Se falhar, nada se perde: a próxima chamada tenta de novo."""
         while self.events or self.visits:
             events = [self.events.popitem(last=False)[1] for _ in range(min(_BATCH, len(self.events)))]
@@ -163,7 +167,9 @@ class EventStore:
             self.visits.setdefault(visit.id, visit)
             self.visits.move_to_end(visit.id, last=False)
 
-    async def _save(self, session: AsyncSession, events: list[EventRow], visits: list[VisitRow]) -> list[Saved]:
+    async def _save(
+        self, session: AsyncSession, events: list[EventRow], visits: list[VisitRow]
+    ) -> list[Saved | IncidentNews]:
         # Uma câmera, um sensor ou uma zona apagada neste intervalo não pode derrubar o lote dos outros.
         wanted = {row.camera_id for row in (*events, *visits) if row.camera_id}
         found = select(Camera).where(Camera.id.in_(wanted)).with_for_update(key_share=True, of=Camera)
@@ -177,7 +183,9 @@ class EventStore:
         known = [row for row in visits if row.camera_id in cameras and uuid.UUID(row.visit.zone_id) in zones]
         if known:
             await _keep_visits(session, known)
-        gone, saved = [], []
+        gone: list[uuid.UUID] = []
+        saved: list[Saved | IncidentNews] = []
+        entries: list[Entry] = []
         defaults = await policy.load_defaults(session) if events else policy.RecordingSettings()
         for row in events:
             camera = cameras.get(row.camera_id) if row.camera_id else None
@@ -187,6 +195,7 @@ class EventStore:
                 continue
             event, created = await _keep_event(session, row, camera, sensor, zones)
             clip, grew = None, created or row.news == "stage"
+            entries.append(Entry(event, created, changed=grew or row.news == "new"))
             serious = at_least(event.level, self.clip_level)  # type: ignore[arg-type]
             if camera is not None and grew and event.clip_id is None and serious:
                 clip = await _evidence(session, event, camera, policy.effective(camera, defaults))
@@ -197,7 +206,12 @@ class EventStore:
         if gone:
             over = update(BehaviorEvent).where(BehaviorEvent.id.in_(gone)).values(active=False)
             await session.execute(over)
-        return saved
+        # Por último: a nota olha o que acabou de ser gravado, e os vídeos já têm dono.
+        return [*saved, *await self.book.follow(session, entries)]
+
+    async def close_incidents(self) -> list[IncidentNews]:
+        async with self.db.session() as session:
+            return await self.book.close(session, utcnow())
 
     async def recover(self) -> None:
         """Ao ligar: nada está em andamento até que o motor diga o contrário."""
@@ -207,9 +221,13 @@ class EventStore:
 
     async def expire(self, event_days: int, visit_days: int) -> int:
         now, removed = utcnow(), 0
+        oldest = now - timedelta(days=event_days)
+        # Um incidente guardado por mais tempo leva junto os acontecimentos dele.
+        kept = exists().where(Incident.id == BehaviorEvent.incident_id, is_kept())
         rules: tuple[tuple[Any, ColumnElement[bool]], ...] = (
             (ZoneVisit, ZoneVisit.left_at < now - timedelta(days=visit_days)),
-            (BehaviorEvent, BehaviorEvent.ended_at < now - timedelta(days=event_days)),
+            (BehaviorEvent, and_(BehaviorEvent.ended_at < oldest, ~kept)),
+            (Incident, and_(Incident.ended_at < oldest, ~is_kept())),
         )
         for model, old in rules:
             while True:
@@ -249,13 +267,13 @@ async def _keep_event(
     statement = insert(BehaviorEvent).values(
         id=row.id, camera_id=camera.id if camera else None, camera_name=camera.name if camera else None,
         sensor_id=sensor.id if sensor else None, sensor_name=sensor.name if sensor else None,
-        environment_name=place.name if place else None,
+        environment_id=place.id if place else None, environment_name=place.name if place else None,
         # Um sensor de verdade não vira simulação por ter uma câmera de teste por perto.
         is_simulation=camera is not None and sensor is None and camera.is_simulation,
         zone_id=zone_id if zone_id in zones else None, zone_name=entry.zone_name, zone_kind=entry.zone_kind,
         rule=entry.rule, stage=entry.stage, level=entry.level, experimental=OCCURRENCES[entry.rule].experimental,
         notify=entry.notify, kind=entry.who.kind,
-        track_id=uuid.UUID(entry.who.track) if entry.who.track else None,
+        track_id=uuid.UUID(entry.who.track) if entry.who.track else None, person_id=row.person,
         started_at=_when(entry.started), occurred_at=_when(entry.occurred),
         ended_at=_when(max(entry.seen, entry.started)), active=entry.active,
         confirmed_at=_when(entry.confirmed) if entry.confirmed else None, box=entry.who.box, details=entry.details,

@@ -10,6 +10,7 @@ _FIELDS = (
     "id", "camera_id", "camera_name", "sensor_id", "sensor_name", "environment_name", "is_simulation",
     "zone_id", "zone_name", "zone_kind", "rule", "stage", "level", "experimental", "notify", "kind", "track_id",
     "started_at", "occurred_at", "ended_at", "active", "confirmed_at", "box", "details", "clip_id",
+    "incident_id",
 )  # fmt: skip
 
 

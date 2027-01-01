@@ -3,6 +3,7 @@
 from backend.database.models.access import AuditLog, User, UserSession
 from backend.database.models.behavior import BehaviorEvent, Zone, ZoneVisit
 from backend.database.models.cameras import Camera, CameraStatusEvent, Device, Environment
+from backend.database.models.incidents import Incident, RiskChange
 from backend.database.models.integrations import Integration, Sensor
 from backend.database.models.recordings import Clip, Recording, RecordingLock, StoragePurge
 from backend.database.models.system import Setting, SystemLog
@@ -16,10 +17,12 @@ __all__ = [
     "Clip",
     "Device",
     "Environment",
+    "Incident",
     "Integration",
     "ObjectTrack",
     "Recording",
     "RecordingLock",
+    "RiskChange",
     "Sensor",
     "Setting",
     "StoragePurge",

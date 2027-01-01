@@ -82,6 +82,11 @@ def _roaming(who: str, _: str, d: Details) -> str:
     return f"{who} circulou por {listed(d['areas'])} em {duration(d['seconds'])}, voltando a uma das zonas."
 
 
+def _touring(who: str, _: str, d: Details) -> str:
+    seen = f"{who} andou por {len(d['cameras'])} câmeras em {duration(d['seconds'])} e voltou a uma delas"
+    return f"{seen}: {listed(d['cameras'])}. Não havia mais ninguém à vista, e por isso deve ser a mesma."
+
+
 def _vehicle(who: str, zone: str, _: Details) -> str:
     return f"{who} chegou e parou em {zone}."
 
@@ -102,7 +107,7 @@ _TEXTS: dict[str, Callable[[str, str, Details], str]] = {
     "intrusion": _intrusion, "crossing": _crossing, "wrong_way": _wrong_way, "running": _running,
     "restricted_dwell": _dwell, "access_dwell": _access_dwell, "dwell": _dwell, "standing": _standing,
     "pacing": _pacing, "approaches": _approaches, "repeated": _repeated, "roaming": _roaming,
-    "vehicle": _vehicle, "unusual": _unusual, "climbing": _climbing, **ENVIRONMENTAL,
+    "touring": _touring, "vehicle": _vehicle, "unusual": _unusual, "climbing": _climbing, **ENVIRONMENTAL,
 }  # fmt: skip
 
 

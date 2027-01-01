@@ -65,7 +65,8 @@ def test_every_rule_has_its_own_sentence():
                 assert text != BEHAVIORS[entry.rule].description, (play.name, entry.rule)
                 assert text.endswith(".")
                 told[entry.rule] = text
-    assert set(told) == set(BEHAVIORS) - {"unusual"}
+    # Os outros dois dependem do movimento de outros dias e de mais de uma câmera, e têm testes próprios.
+    assert set(told) == set(BEHAVIORS) - {"unusual", "touring"}
 
 
 def test_records_from_other_versions_still_have_a_text():

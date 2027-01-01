@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select, update
 
 from backend.behavior.policy import HourProfile
-from backend.behavior.store import EventStore, hour_profiles
+from backend.behavior.store import EventStore, Saved, hour_profiles
 from backend.behavior.worker import STATE_KEY, EngineWorker
 from backend.core.bus import dumps
 from backend.core.clock import utcnow
@@ -270,7 +270,7 @@ async def test_cameras_and_zones_may_disappear_at_any_time(app, admin, engine):
     assert not await rows(app, ZoneVisit)
     worker._snapshot_at = float("-inf")
     await worker.save()
-    assert set(await app.state.redis.hkeys(STATE_KEY)) == {"position", "around", "version", str(gate)}
+    assert set(await app.state.redis.hkeys(STATE_KEY)) == {"position", "around", "version", "journeys", str(gate)}
 
 
 async def test_a_zone_drawn_now_is_watched_without_a_restart(app, admin, engine):
@@ -494,7 +494,7 @@ async def test_the_store_keeps_the_most_important_news(app, admin, engine):
     await send(app, camera_id, filmed(VISITOR))
     worker = await engine()
     await read_on(worker)
-    saved = [item async for item in worker.store.save()]
+    saved = [item async for item in worker.store.save() if isinstance(item, Saved)]
     assert [(item.news, item.event.active, item.clip is not None) for item in saved] == [("new", False, True)]
     # Lido de novo desde o começo, não é mais novidade.
     again = EventStore(app.state.db)
@@ -502,7 +502,7 @@ async def test_the_store_keeps_the_most_important_news(app, admin, engine):
     worker.scenes.clear()
     await worker.load()
     await read_on(worker)
-    saved = [item async for item in again.save()]
+    saved = [item async for item in again.save() if isinstance(item, Saved)]
     assert [(item.news, item.clip) for item in saved] == [("stage", None)]
     assert len(await rows(app, Clip)) == 1
 

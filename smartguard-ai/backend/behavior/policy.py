@@ -16,7 +16,7 @@ from backend.zones.geometry import Point
 from backend.zones.schedule import Schedule, Schedules, stored
 
 # Comportamentos que podem ser desligados em uma câmera. Os outros só existem em zonas desenhadas para eles.
-CAMERA_RULES = ("standing", "pacing", "repeated", "roaming", "unusual", "climbing")
+CAMERA_RULES = ("standing", "pacing", "repeated", "roaming", "touring", "unusual", "climbing")
 
 
 @section("behavior")
@@ -28,6 +28,9 @@ class BehaviorSettings(Section):
     repeated: int = Field(default=3, ge=2, le=20)
     repeated_minutes: int = Field(default=30, ge=2, le=120)
     areas: int = Field(default=3, ge=2, le=20)
+    # Câmeras por onde alguém sozinho no local passou, e em quantos minutos.
+    cameras: int = Field(default=3, ge=2, le=20)
+    cameras_minutes: int = Field(default=10, ge=1, le=60)
     # Metros por segundo. Andar depressa fica perto de 2.
     running_speed: float = Field(default=2.8, ge=1.5, le=8)
     # A partir deste nível, o vídeo do momento é separado da gravação.

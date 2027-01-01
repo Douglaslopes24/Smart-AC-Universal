@@ -85,6 +85,7 @@ class BehaviorEvent(IdMixin, Base):
         Index("ix_behavior_events_camera_id_occurred_at", "camera_id", "occurred_at"),
         Index("ix_behavior_events_track_id", "track_id"),
         Index("ix_behavior_events_clip_id", "clip_id"),
+        Index("ix_behavior_events_incident_id", "incident_id"),
         Index("ix_behavior_events_active", "camera_id", postgresql_where=text("active")),
     )
 
@@ -94,6 +95,7 @@ class BehaviorEvent(IdMixin, Base):
     camera_name: Mapped[str | None] = mapped_column(String(120))
     sensor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sensors.id", ondelete="SET NULL"), index=True)
     sensor_name: Mapped[str | None] = mapped_column(String(80))
+    environment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("environments.id", ondelete="SET NULL"))
     environment_name: Mapped[str | None] = mapped_column(String(80))
     is_simulation: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     zone_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("zones.id", ondelete="SET NULL"), index=True)
@@ -112,6 +114,9 @@ class BehaviorEvent(IdMixin, Base):
     # Tipo de objeto, perigo ("fire", "smoke", "water") ou "sensor".
     kind: Mapped[str] = mapped_column(String(16))
     track_id: Mapped[uuid.UUID | None]
+    # A mesma pessoa, quando ela provavelmente passou de uma câmera para outra. Ver ``behavior.journey``.
+    person_id: Mapped[uuid.UUID | None]
+    incident_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("incidents.id", ondelete="SET NULL"))
     # Começo do comportamento, instante em que ele virou acontecimento e última vez em que foi visto.
     started_at: Mapped[datetime]
     occurred_at: Mapped[datetime]
