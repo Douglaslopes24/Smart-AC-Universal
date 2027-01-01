@@ -1,37 +1,58 @@
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IconButton, toneIcon, toneText } from '@/components/ui'
-import { sourceOf } from '@/features/behavior/event-look'
-import { EVENT, levels, LEVELS } from '@/lib/behavior'
+import { levels, LEVELS } from '@/lib/behavior'
 import { cx } from '@/lib/cx'
 import { timeOfDay } from '@/lib/format'
+import { INCIDENT, incidentLink, isDismissed, sourcesText } from '@/lib/incidents'
 import { useLive } from '@/lib/realtime'
 import { useCan } from '@/lib/session'
-import type { BehaviorEvent, BehaviorNews } from '@/lib/types'
+import type { Incident, IncidentNews } from '@/lib/types'
 
-/** Um aviso ainda não visto. O mesmo acontecimento na mesma câmera, ou no mesmo sensor, aumenta a conta, e não a lista. */
+/** Um aviso ainda não visto. Outro incidente igual, no mesmo lugar, aumenta a conta, e não a lista. */
 interface Notice {
-  event: BehaviorEvent
+  incident: Incident
   times: number
+  /** Muda quando o aviso precisa chamar a atenção de novo. */
+  rung: number
 }
 
 const MOST = 30
-const severity = ({ event }: Notice) => LEVELS.indexOf(event.level)
+const rank = ({ level }: Incident) => LEVELS.indexOf(level)
 /** Os mais graves primeiro e, entre iguais, os mais novos. A lista já chega do mais novo para o mais antigo. */
-const byUrgency = (notices: Notice[]) => notices.toSorted((a, b) => severity(b) - severity(a))
+const byUrgency = (notices: Notice[]) => notices.toSorted((a, b) => rank(b.incident) - rank(a.incident))
+const alike = (a: Incident, b: Incident) => a.title === b.title && sourcesText(a) === sourcesText(b)
 
-/** O que foi marcado para avisar desde que o painel abriu e ninguém abriu ainda. */
+/**
+ * O que foi marcado para avisar desde que o painel abriu e ninguém abriu ainda. É um aviso por incidente, por mais
+ * coisas que aconteçam nele. Quem já viu só é avisado de novo se o nível subir.
+ */
 export function useNotices() {
   const can = useCan()
   const [notices, setNotices] = useState<Notice[]>([])
-  useLive<BehaviorNews>(EVENT, ({ news, event }) => {
-    if (news !== 'new' || !event.notify || !can('incidents.view')) return
+  // O nível em que cada incidente já foi avisado.
+  const told = useRef(new Map<string, number>())
+  const bell = useRef(0)
+  useLive<IncidentNews>(INCIDENT, ({ incident }) => {
+    if (!can('incidents.view')) return
+    const { id } = incident
+    if (isDismissed(incident)) {
+      setNotices((old) => old.filter((item) => item.incident.id !== id))
+      return
+    }
+    const worse = incident.notify && rank(incident) > (told.current.get(id) ?? -1)
+    if (!worse) {
+      // O nome e a hora podem ter mudado. O lugar na lista, não.
+      setNotices((old) => old.map((item) => (item.incident.id === id ? { ...item, incident } : item)))
+      return
+    }
+    told.current.set(id, rank(incident))
+    const rung = ++bell.current
     setNotices((old) => {
-      const known = old.find(
-        (item) => item.event.camera_id === event.camera_id && item.event.sensor_id === event.sensor_id && item.event.title === event.title,
-      )
-      return [{ event, times: (known?.times ?? 0) + 1 }, ...old.filter((item) => item !== known)].slice(0, MOST)
+      const known = old.find((item) => item.incident.id === id) ?? old.find((item) => alike(item.incident, incident))
+      const times = known ? known.times + (known.incident.id === id ? 0 : 1) : 1
+      return [{ incident, times, rung }, ...old.filter((item) => item !== known)].slice(0, MOST)
     })
   })
   /** Sem dizer qual, todos. */
@@ -44,10 +65,8 @@ interface NoticesProps {
   seen: (notice?: Notice) => void
 }
 
-const address = ({ event }: Notice) => `/analise/comportamento?evento=${event.id}`
-
 function LevelIcon({ notice, className }: { notice: Notice; className?: string }) {
-  const { tone, label } = levels[notice.event.level]
+  const { tone, label } = levels[notice.incident.level]
   const Icon = toneIcon[tone]
   return <Icon role="img" aria-label={label} className={cx('size-5 shrink-0', toneText[tone], className)} />
 }
@@ -71,16 +90,16 @@ export function NoticeList({ notices, seen }: NoticesProps) {
           </div>
           <ul className="divide-y divide-line [&>li:nth-child(n+4)]:hidden [@media(max-height:58rem)]:[&>li:nth-child(n+3)]:hidden [@media(max-height:50rem)]:[&>li:nth-child(n+2)]:hidden">
             {byUrgency(notices).map((notice) => {
-              const { event, times } = notice
+              const { incident, times, rung } = notice
               return (
                 // Com outro número, a linha nasce de novo e pisca de novo.
-                <li key={event.id} className="animate-notice">
-                  <Link to={address(notice)} onClick={() => seen(notice)} className="flex gap-2.5 px-3 py-2.5 hover:bg-raised">
+                <li key={rung} className="animate-notice">
+                  <Link to={incidentLink(incident.id)} onClick={() => seen(notice)} className="flex gap-2.5 px-3 py-2.5 hover:bg-raised">
                     <LevelIcon notice={notice} className="mt-px" />
                     <span className="min-w-0 text-sm">
-                      <span className="line-clamp-3 leading-snug font-semibold">{event.title}</span>
+                      <span className="line-clamp-3 leading-snug font-semibold">{incident.title}</span>
                       <span className="block truncate text-soft">
-                        {timeOfDay(event.occurred_at)}, {sourceOf(event)}
+                        {timeOfDay(incident.started_at)}, {sourcesText(incident)}
                       </span>
                       {times > 1 && <span className="block text-soft">{times} vezes</span>}
                     </span>
@@ -101,11 +120,13 @@ export function NoticeStrip({ notices, seen }: NoticesProps) {
   return (
     <div aria-live="polite">
       {first && (
-        <section key={first.event.id} aria-label="Aviso" data-strip className="flex h-13 animate-notice items-center border-t border-line bg-raised pr-1">
-          <Link to={address(first)} onClick={() => seen(first)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-4">
+        <section key={first.rung} aria-label="Aviso" data-strip className="flex h-13 animate-notice items-center border-t border-line bg-raised pr-1">
+          <Link to={incidentLink(first.incident.id)} onClick={() => seen(first)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-4">
             <LevelIcon notice={first} />
-            <span className="truncate text-[0.95rem] font-semibold">{first.event.title}</span>
-            <span className="shrink-0 text-sm text-soft">{notices.length > 1 ? `e mais ${notices.length - 1}` : sourceOf(first.event)}</span>
+            <span className="truncate text-[0.95rem] font-semibold">{first.incident.title}</span>
+            <span className={cx('text-sm text-soft', notices.length > 1 ? 'shrink-0' : 'max-w-2/5 truncate')}>
+              {notices.length > 1 ? `e mais ${notices.length - 1}` : sourcesText(first.incident)}
+            </span>
           </Link>
           <IconButton label="Dispensar os avisos" icon={X} onClick={() => seen()} />
         </section>

@@ -20,3 +20,5 @@ window.scrollTo = (() => Promise.resolve()) as unknown as typeof window.scrollTo
 window.matchMedia ??= (query) =>
   Object.assign(new EventTarget(), { matches: false, media: query, onchange: null, addListener() {}, removeListener() {} }) as MediaQueryList
 Element.prototype.setPointerCapture ??= () => {}
+// O navegador de testes não rola a página.
+Element.prototype.scrollIntoView ??= () => {}

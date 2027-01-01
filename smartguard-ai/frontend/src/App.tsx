@@ -18,6 +18,7 @@ const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then(
 const SettingsIndex = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsIndex })))
 const ZonesSection = lazy(() => import('@/features/settings/ZonesSection').then((m) => ({ default: m.ZonesSection })))
 const BehaviorSection = lazy(() => import('@/features/settings/BehaviorSection').then((m) => ({ default: m.BehaviorSection })))
+const RiskSection = lazy(() => import('@/features/settings/RiskSection').then((m) => ({ default: m.RiskSection })))
 const EnvironmentSection = lazy(() => import('@/features/settings/environment/EnvironmentSection').then((m) => ({ default: m.EnvironmentSection })))
 const HomeAssistantSection = lazy(() =>
   import('@/features/settings/environment/HomeAssistantSection').then((m) => ({ default: m.HomeAssistantSection })),
@@ -33,6 +34,8 @@ const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) 
 const AnalysisLayout = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisLayout })))
 const AnalysisIndex = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisIndex })))
 const BehaviorPage = lazy(() => import('@/features/behavior/BehaviorPage').then((m) => ({ default: m.BehaviorPage })))
+const IncidentsPage = lazy(() => import('@/features/incidents/IncidentsPage').then((m) => ({ default: m.IncidentsPage })))
+const IncidentPage = lazy(() => import('@/features/incidents/IncidentPage').then((m) => ({ default: m.IncidentPage })))
 const StorageSection = lazy(() => import('@/features/settings/StorageSection').then((m) => ({ default: m.StorageSection })))
 const DetectionSection = lazy(() => import('@/features/settings/DetectionSection').then((m) => ({ default: m.DetectionSection })))
 const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
@@ -68,6 +71,8 @@ const router = createBrowserRouter([
           { path: 'cameras', element: <CamerasPage /> },
           { path: 'cameras/:id', element: <CameraPage /> },
           { path: 'cameras/:id/zonas', element: <ZonesPage /> },
+          { path: 'incidentes', element: <IncidentsPage /> },
+          { path: 'incidentes/:id', element: <IncidentPage /> },
           {
             path: 'gravacoes',
             element: <RecordingsLayout />,
@@ -96,6 +101,7 @@ const router = createBrowserRouter([
               { path: 'zonas', element: <ZonesSection /> },
               { path: 'ia', element: <DetectionSection /> },
               { path: 'comportamento', element: <BehaviorSection /> },
+              { path: 'risco', element: <RiskSection /> },
               { path: 'ambiente', element: <EnvironmentSection /> },
               { path: 'home-assistant', element: <HomeAssistantSection /> },
               { path: 'armazenamento', element: <StorageSection /> },

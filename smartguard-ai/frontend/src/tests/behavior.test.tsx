@@ -8,7 +8,7 @@ import type {
   AuditEntry, BehaviorEvent, BehaviorMark, BehaviorRule, BehaviorSettings, CameraBehavior, ClipMark, Level, RecordingLock, Zone, ZoneTotal,
 } from '@/lib/types'
 import { newZone } from '@/lib/zones'
-import { camera, fake, me, openPanel, reply, tell, usePanelServer } from './painel'
+import { camera, fake, incident, me, openPanel, reply, tell, usePanelServer } from './painel'
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
@@ -16,16 +16,16 @@ const happened = (changes: Partial<BehaviorEvent> = {}): BehaviorEvent => ({
   id: 'e1', camera_id: 'c1', camera_name: 'Quintal', sensor_id: null, sensor_name: null, environment_name: null, is_simulation: false, zone_id: 'z1', zone_name: 'Jardim', zone_kind: 'protected',
   rule: 'intrusion', stage: 'confirmed', level: 'suspect', experimental: false, notify: true, kind: 'person', track_id: 't1',
   started_at: minutesAgo(5), occurred_at: minutesAgo(5), ended_at: minutesAgo(4), active: false, confirmed_at: minutesAgo(5), box: null,
-  details: { seconds: 60 }, clip_id: null, title: 'Entrada em área restrita: Jardim', text: 'Uma pessoa entrou na zona Jardim e ficou 1 min.',
+  details: { seconds: 60 }, clip_id: null, incident_id: null, title: 'Entrada em área restrita: Jardim', text: 'Uma pessoa entrou na zona Jardim e ficou 1 min.',
   ...changes,
 })
 const rules: BehaviorRule[] = [
-  { key: 'intrusion', label: 'Entrada em área restrita', description: 'Alguém entrou.', experimental: false, by_camera: false, family: 'behavior' },
-  { key: 'standing', label: 'Parada por muito tempo', description: 'Alguém parou.', experimental: false, by_camera: true, family: 'behavior' },
-  { key: 'pacing', label: 'Vai e vem', description: 'Alguém vai e volta.', experimental: false, by_camera: true, family: 'behavior' },
+  { key: 'intrusion', label: 'Entrada em área restrita', description: 'Alguém entrou.', experimental: false, by_camera: false, family: 'behavior', points: 35, theme: 'people' },
+  { key: 'standing', label: 'Parada por muito tempo', description: 'Alguém parou.', experimental: false, by_camera: true, family: 'behavior', points: 15, theme: 'people' },
+  { key: 'pacing', label: 'Vai e vem', description: 'Alguém vai e volta.', experimental: false, by_camera: true, family: 'behavior', points: 15, theme: 'people' },
 ]
 const settings: BehaviorSettings = {
-  standing_seconds: 120, pacing_turns: 4, approaches: 3, repeated: 3, repeated_minutes: 30, areas: 3, running_speed: 2.8,
+  standing_seconds: 120, pacing_turns: 4, approaches: 3, repeated: 3, repeated_minutes: 30, areas: 3, cameras: 3, cameras_minutes: 10, running_speed: 2.8,
   clip_level: 'attention', history_days: 180,
 }
 const allow = (...permissions: string[]) => {
@@ -93,35 +93,6 @@ describe('o que o sistema percebeu', () => {
     expect(box.querySelector('video')!.getAttribute('src')).toBe('/api/v1/clips/v1/video.mp4#t=35.0')
   })
 
-  it('avisa em qualquer página, junta avisos iguais e leva até o acontecimento', async () => {
-    fake.routes['GET /api/v1/behavior/events/e2'] = reply(happened({ id: 'e2' }))
-    await openPanel('/cameras')
-    await screen.findAllByText('Quintal')
-    await waitFor(() => expect(fake.sockets).toHaveLength(1))
-    act(() => {
-      tell('behavior.event', { news: 'new', event: happened({ id: 'calado', title: 'Passagem comum', notify: false }) })
-      tell('behavior.event', { news: 'new', event: happened() })
-      tell('behavior.event', { news: 'stage', event: happened() })
-      tell('behavior.event', { news: 'new', event: happened({ id: 'e2' }) })
-      tell('behavior.event', { news: 'new', event: happened({ id: 'e3', title: 'Vai e vem', level: 'attention' }) })
-    })
-    const list = screen.getByRole('region', { name: 'Avisos' })
-    expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      expect.stringMatching(/^Entrada em área restrita: Jardim\d\d:\d\d, Quintal2 vezes$/),
-      expect.stringMatching(/^Vai e vem\d\d:\d\d, Quintal$/),
-    ])
-    // No celular, só o mais grave, e quantos mais esperam.
-    expect(screen.getByRole('region', { name: 'Aviso' }).textContent).toBe('Entrada em área restrita: Jardime mais 1')
-    expect(document.title).toBe('(2) Câmeras · Sítio Boa Vista')
-    fireEvent.click(within(list).getAllByRole('link')[0]!)
-    expect(await screen.findByRole('dialog')).toBeTruthy()
-    expect(location.pathname + location.search).toBe('/analise/comportamento?evento=e2')
-    expect(within(list).getAllByRole('link')).toHaveLength(1)
-    fireEvent.click(within(list).getByRole('button', { name: 'Limpar' }))
-    expect(screen.queryByRole('region', { name: 'Avisos' })).toBeNull()
-    expect(document.title).toBe('Análise · Sítio Boa Vista')
-  })
-
   it('deixa a pessoa comparar as passagens e não afirma que é a mesma', async () => {
     const at = Date.parse('2026-05-10T12:00:00Z')
     events = [happened({
@@ -178,7 +149,7 @@ describe('o que cada conta alcança', () => {
     await openPanel('/cameras')
     await screen.findAllByText('Quintal')
     await waitFor(() => expect(fake.sockets).toHaveLength(1))
-    act(() => tell('behavior.event', { news: 'new', event: happened() }))
+    act(() => tell('incident.updated', { news: 'new', incident: incident() }))
     expect(screen.queryByText(/Entrada em área restrita/)).toBeNull()
     expect(document.title).toBe('Câmeras · Sítio Boa Vista')
   })

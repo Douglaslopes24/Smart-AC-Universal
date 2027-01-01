@@ -12,6 +12,7 @@ import { BehaviorPanel } from './BehaviorPanel'
 import { DetectionPanel } from './DetectionPanel'
 import { EnvironmentPanel } from './EnvironmentPanel'
 import { RecordingPanel } from './RecordingPanel'
+import { RiskPanel } from './RiskPanel'
 import { emptySource, EnvironmentSelect, SourceFields, TestResult, type SourceValues } from './source-form'
 
 function General({ camera }: { camera: Camera }) {
@@ -199,6 +200,7 @@ export function EditCameraPage() {
         <DetectionPanel camera={camera} />
         <BehaviorPanel camera={camera} />
         <EnvironmentPanel camera={camera} />
+        <RiskPanel camera={camera} />
         <div className="flex justify-end">
           <Button icon={Trash2} variant="ghost" className="text-critical hover:text-critical" onClick={() => void remove()}>
             Excluir câmera

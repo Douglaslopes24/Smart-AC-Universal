@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeAudit } from '@/features/system/audit-text'
 import { sensorStatus } from '@/lib/environment'
 import type { AuditEntry, BehaviorEvent, CameraAnalysis, FoundSensor, HomeAssistant, Sensor, SensorLive } from '@/lib/types'
-import { camera, fake, me, openPanel, reply, tell, usePanelServer } from './painel'
+import { camera, fake, incident, me, openPanel, reply, tell, usePanelServer } from './painel'
 
 const allow = (...permissions: string[]) => {
   fake.routes['GET /api/v1/auth/me'] = reply({ ...me, permissions })
@@ -34,7 +34,7 @@ const burning = (changes: Partial<BehaviorEvent> = {}): BehaviorEvent => ({
   id: 'e1', camera_id: 'c1', camera_name: 'Quintal', sensor_id: null, sensor_name: null, environment_name: 'Cozinha', is_simulation: false,
   zone_id: null, zone_name: null, zone_kind: null, rule: 'fire', stage: 'suspicion', level: 'critical', experimental: false, notify: true,
   kind: 'fire', track_id: null, started_at: now(), occurred_at: now(), ended_at: now(), active: true, confirmed_at: null,
-  box: [0.2, 0.5, 0.1, 0.2], details: { seconds: 6, area: 0.02, box: [0.25, 0.5, 0.1, 0.2] }, clip_id: 'v1', title: 'Possível fogo',
+  box: [0.2, 0.5, 0.1, 0.2], details: { seconds: 6, area: 0.02, box: [0.25, 0.5, 0.1, 0.2] }, clip_id: 'v1', incident_id: 'i1', title: 'Possível fogo',
   text: 'Algo parecido com fogo aparece embaixo e à esquerda há 6 s e ocupa 2 % da imagem.', ...changes,
 })
 const places = [{ id: 'a1', name: 'Cozinha', position: 0 }]
@@ -289,8 +289,8 @@ describe('fogo, fumaça e água', () => {
     // Dois sensores com o mesmo aviso são dois avisos.
     fireEvent.click(within(box).getByRole('button', { name: 'Fechar' }))
     act(() => {
-      tell('behavior.event', { news: 'new', event: events[0] })
-      tell('behavior.event', { news: 'new', event: { ...events[0]!, id: 'e2', sensor_id: 's2', sensor_name: 'Sótão' } })
+      for (const [id, name] of [['i1', 'Porão'], ['i2', 'Sótão']] as const)
+        tell('incident.updated', { news: 'new', incident: incident({ id, title: 'Sensor de fumaça acionado', sources: [{ kind: 'sensor', id, name }] }) })
     })
     const notices = within(screen.getByRole('region', { name: 'Avisos' })).getAllByRole('link')
     expect(notices.map((link) => link.textContent!.replace(/\d\d:\d\d/, ''))).toEqual(['Sensor de fumaça acionado, Sótão', 'Sensor de fumaça acionado, Porão'])

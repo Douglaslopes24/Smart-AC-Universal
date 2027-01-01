@@ -23,6 +23,7 @@ from backend.behavior.registry import OCCURRENCES
 from backend.core.clock import utcnow
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
 from backend.recorder.files import clip_folder
+from backend.risk_engine.assessment import Theme, theme_of
 from backend.risk_engine.levels import LEVELS, Level
 from backend.risk_engine.policy import WEIGHTS  # também registra os ajustes da nota no painel
 from backend.system.settings import load_general
@@ -45,8 +46,9 @@ class RuleOut(Output):
     family: Family
     # Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles.
     by_camera: bool
-    # Quanto soma à nota de risco, se ninguém mudou.
+    # Quanto soma à nota de risco, se ninguém mudou, e em que assunto entra.
     points: int
+    theme: Theme
 
 
 class EventOut(Output):
@@ -121,6 +123,7 @@ async def rules(_: Viewer) -> list[RuleOut]:
         RuleOut(
             key=item.key, label=item.label, description=item.description, experimental=item.experimental,
             family=item.family, by_camera=item.key in CAMERA_RULES, points=WEIGHTS[item.key],
+            theme=theme_of(item.key),
         )
         for item in OCCURRENCES.values()
     ]  # fmt: skip

@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { cx } from '@/lib/cx'
 import type { Schedule } from '@/lib/types'
 import { weekDays } from '@/lib/zones'
@@ -83,10 +83,23 @@ export function DurationField({
 }
 
 const MOST = 14
-const night: Schedule = { days: [0, 1, 2, 3, 4, 5, 6], start: '22:00', end: '06:00' }
+export const night: Schedule = { days: [0, 1, 2, 3, 4, 5, 6], start: '22:00', end: '06:00' }
 const choice = 'flex min-h-11 items-center gap-2.5 text-[0.95rem]'
 
-function Row({ value, number, onChange, onRemove }: { value: Schedule; number: number; onChange: (value: Schedule) => void; onRemove?: () => void }) {
+/** Dias e horas de uma faixa. ``head`` é o que mais ela tiver, em cima. */
+export function ScheduleRow<T extends Schedule>({
+  value,
+  number,
+  head,
+  onChange,
+  onRemove,
+}: {
+  value: T
+  number: number
+  head?: ReactNode
+  onChange: (value: T) => void
+  onRemove?: () => void
+}) {
   const toggle = (day: number) => {
     const days = value.days.includes(day) ? value.days.filter((item) => item !== day) : [...value.days, day].sort((a, b) => a - b)
     // Uma faixa sem nenhum dia não valeria nunca.
@@ -104,7 +117,8 @@ function Row({ value, number, onChange, onRemove }: { value: Schedule; number: n
     />
   )
   return (
-    <li className="grid gap-2 rounded-field border border-line p-3">
+    <li className="grid content-start gap-2 rounded-field border border-line p-3">
+      {head}
       <div role="group" aria-label={`Dias do horário ${number}`} className="grid grid-cols-7 gap-1">
         {weekDays.map((day) => (
           <button
@@ -166,7 +180,7 @@ export function ScheduleField({ legend, hint, error, value, onChange }: { legend
         <>
           <ul className="grid gap-2">
             {value.map((item, index) => (
-              <Row
+              <ScheduleRow
                 key={index}
                 number={index + 1}
                 value={item}

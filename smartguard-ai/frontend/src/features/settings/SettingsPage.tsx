@@ -1,4 +1,4 @@
-import { Building2, Cctv, Flame, HardDrive, HouseWifi, ScanSearch, Shapes, TriangleAlert, UsersRound } from 'lucide-react'
+import { Building2, Cctv, Flame, Gauge, HardDrive, HouseWifi, ScanSearch, Shapes, TriangleAlert, UsersRound } from 'lucide-react'
 import { Navigate, NavLink, Outlet } from 'react-router-dom'
 import { PageHeader } from '@/components/ui'
 import { allowed } from '@/layout/navigation'
@@ -11,6 +11,7 @@ const sections = [
   { to: 'zonas', label: 'Zonas', icon: Shapes, permissions: ['zones.manage'] },
   { to: 'ia', label: 'Inteligência artificial', icon: ScanSearch, permissions: ['settings.manage'] },
   { to: 'comportamento', label: 'Comportamento', icon: TriangleAlert, permissions: ['settings.manage'] },
+  { to: 'risco', label: 'Nota de risco', icon: Gauge, permissions: ['settings.manage'] },
   { to: 'ambiente', label: 'Fogo, fumaça e água', icon: Flame, permissions: ['settings.manage'] },
   { to: 'home-assistant', label: 'Home Assistant', icon: HouseWifi, permissions: ['settings.manage'] },
   { to: 'armazenamento', label: 'Armazenamento', icon: HardDrive, permissions: ['settings.manage'] },

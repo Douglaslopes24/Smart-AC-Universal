@@ -564,6 +564,8 @@ export interface BehaviorEvent {
   /** ``box`` é onde está agora, e o de cima onde estava quando virou acontecimento. */
   details: Record<string, unknown> & { passes?: [string, number][]; box?: Box }
   clip_id: string | null
+  /** Ausente em um acontecimento que não soma nada à nota de risco. */
+  incident_id: string | null
   title: string
   text: string
 }
@@ -584,6 +586,9 @@ export interface BehaviorRule {
   /** Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles. */
   by_camera: boolean
   family: 'behavior' | 'environment'
+  /** Quanto soma à nota de risco, se ninguém mudou. */
+  points: number
+  theme: Theme
 }
 
 export interface BehaviorMark {
@@ -611,6 +616,9 @@ export interface BehaviorSettings {
   repeated: number
   repeated_minutes: number
   areas: number
+  /** Quantas câmeras alguém percorre, e em quanto tempo. */
+  cameras: number
+  cameras_minutes: number
   /** Metros por segundo. */
   running_speed: number
   clip_level: Level
@@ -626,6 +634,94 @@ export interface CameraBehavior {
   pacing_turns: number | null
   level: Level
   notify: boolean
+}
+
+// ---------------------------------------------------------------- incidentes
+
+/** Do que trata um incidente. Um vazamento de água e alguém no quintal são duas histórias. */
+export type Theme = 'people' | 'fire' | 'water'
+/** O que uma pessoa concluiu. ``harmless``: aconteceu, mas era normal. ``mistaken``: o sistema se enganou. */
+export type Review = 'pending' | 'confirmed' | 'harmless' | 'mistaken'
+
+/** Uma linha da explicação. A soma dos pontos é a nota. */
+export interface RiskReason {
+  key: string
+  points: number
+  text: string
+}
+
+export interface Incident {
+  id: string
+  theme: Theme
+  title: string
+  started_at: string
+  ended_at: string
+  open: boolean
+  score: number
+  level: Level
+  stage: Stage
+  notify: boolean
+  /** Quantos acontecimentos ele juntou. */
+  events: number
+  camera_ids: string[]
+  sources: { kind: 'camera' | 'sensor'; id: string | null; name: string }[]
+  environment_name: string | null
+  is_simulation: boolean
+  /** Os vídeos ficam guardados até aqui. Ausente quando seguem o prazo de qualquer vídeo. */
+  keep_until: string | null
+  review: Review
+  note: string | null
+  reviewer: string | null
+  reviewed_at: string | null
+  reasons: RiskReason[]
+  /** O que dá nome e foto ao incidente. */
+  lead: BehaviorEvent | null
+}
+
+export interface RiskChange {
+  at: string
+  score: number
+  level: Level
+  cause: string
+  text: string
+}
+
+export interface IncidentDetail extends Incident {
+  timeline: BehaviorEvent[]
+  history: RiskChange[]
+}
+
+export interface IncidentNews {
+  /** ``score``: a nota, o nome ou a situação mudou. ``update``: só ficou mais longo. */
+  news: 'new' | 'score' | 'update' | 'end' | 'review'
+  incident: Incident
+}
+
+/** O risco deste momento: a maior nota entre os incidentes em andamento que ninguém descartou. */
+export interface RiskNow {
+  score: number
+  level: Level
+  incident_id: string | null
+  open: number
+  critical_today: number
+  /** Suspeitos ou críticos que ninguém conferiu. */
+  pending: number
+}
+
+export interface RiskPeriod extends Schedule {
+  name: string
+  points: number
+}
+
+export interface RiskSettings {
+  /** Só o que difere dos pontos iniciais de cada tipo. Zero: não conta e não abre incidente. */
+  weights: Record<string, number>
+  cameras: number
+  people: number
+  periods: RiskPeriod[]
+  gap_minutes: number
+  keep_level: 'suspect' | 'critical' | 'never'
+  keep_days: number
 }
 
 // ---------------------------------------------------------------- ambiente e sensores

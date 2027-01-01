@@ -1,70 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlarmSmoke, History, MapPinned, SlidersHorizontal } from 'lucide-react'
+import { AlarmSmoke, History, MapPinned, Siren, SlidersHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Dialog, LoadError, Loading, Notice } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
-import { environmentStages, EVENT, eventPhoto, levels, stages } from '@/lib/behavior'
+import { environmentStages, EVENT, levels, stages } from '@/lib/behavior'
 import { isBurning, isEnvironmental } from '@/lib/environment'
 import { length, number, timeWithSeconds } from '@/lib/format'
+import { incidentLink } from '@/lib/incidents'
 import { useLive } from '@/lib/realtime'
-import { clipFile, CLIPS_KEY, replayLink } from '@/lib/recordings'
+import { replayLink } from '@/lib/recordings'
 import { overtake } from '@/lib/refresh'
 import { useCan } from '@/lib/session'
-import type { BehaviorEvent, BehaviorNews, Clip } from '@/lib/types'
-import { photoComing, usePhoto } from '@/lib/use-photo'
+import type { BehaviorEvent, BehaviorNews } from '@/lib/types'
 import { zoneKinds } from '@/lib/zones'
 import { SimulationBadge } from '../cameras/camera-status'
-import { ClipProgress } from '../recordings/clip-look'
-import { ClipVideo } from '../recordings/ClipVideo'
 import { EventPhoto, ExperimentalBadge, LevelLabel, sourceOf } from './event-look'
+import { EventScene, EventVideo } from './EventMedia'
 import { eventTime } from './EventRow'
 
 /** A gravação abre um pouco antes, para dar tempo de ver como começou. */
 const LEAD_MS = 5000
-const PREPARING_MS = 3000
-
-/** Vídeo do momento. Ele fica pronto alguns segundos depois do fim da margem configurada. */
-function Video({ event }: { event: BehaviorEvent }) {
-  const { data: clip, error, refetch } = useQuery({
-    queryKey: [...CLIPS_KEY, 'um', event.clip_id],
-    queryFn: () => api.get<Clip>(`/clips/${event.clip_id}`),
-    refetchInterval: ({ state }) => (state.data && ['ready', 'failed'].includes(state.data.status) ? false : PREPARING_MS),
-  })
-  if (error instanceof ApiError && error.status === 404) return <p className="text-sm text-soft">O vídeo deste acontecimento já foi apagado.</p>
-  if (error) return <LoadError error={error} retry={() => void refetch()} />
-  if (!clip) return <Loading />
-  if (clip.status === 'ready') return <ClipVideo key={clip.id} clip={clip} at={event.occurred_at} />
-  return (
-    <div className="grid gap-2 rounded-field bg-deep p-4">
-      <ClipProgress status={clip.status} error={clip.error} />
-      {clip.status !== 'failed' && <p className="text-sm text-soft">O vídeo inclui o que vem depois do acontecimento. Ele aparece aqui quando ficar pronto.</p>}
-    </div>
-  )
-}
-
-/** A imagem inteira do momento, com um contorno no que chamou a atenção. */
-function Scene({ event }: { event: BehaviorEvent }) {
-  const can = useCan()
-  const { box, clip_id } = event
-  const src = clip_id && (can('recordings.view') ? clipFile(clip_id, 'photo.jpg') : eventPhoto(event.id))
-  const photo = usePhoto(src, photoComing(event.occurred_at))
-  if (!src || photo.missing) return null
-  return (
-    <figure className="relative overflow-hidden rounded-field bg-black">
-      <img {...photo.image} alt={`Imagem da câmera ${event.camera_name}`} className={photo.open ? 'w-full' : 'absolute size-px opacity-0'} />
-      {!photo.open && <p className="grid aspect-video place-items-center p-4 text-center text-sm text-white/70">A foto do momento aparece aqui em instantes.</p>}
-      {box && photo.open && (
-        <span
-          data-region
-          className="absolute rounded-[4px] border-2 border-white shadow-[0_0_0_2px_rgb(0_0_0/0.6),inset_0_0_0_2px_rgb(0_0_0/0.6)]"
-          style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${box[2] * 100}%`, height: `${box[3] * 100}%` }}
-        />
-      )}
-    </figure>
-  )
-}
-
 /** Fotos de cada passagem, lado a lado: só quem olha pode dizer se é a mesma pessoa. */
 function Passes({ event, passes }: { event: BehaviorEvent; passes: [string, number][] }) {
   return (
@@ -99,7 +55,7 @@ function Fact({ label, children, hint }: { label: string; children: ReactNode; h
 
 const action = 'inline-flex min-h-11 items-center gap-2 rounded-field border border-line bg-raised px-4 text-[0.95rem] font-semibold hover:border-faint'
 
-function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: number) => void }) {
+function Body({ event, onReplay, alone }: { event: BehaviorEvent; onReplay?: (at: number) => void; alone?: boolean }) {
   const can = useCan()
   const replayAt = Date.parse(event.occurred_at) - LEAD_MS
   const { details, stage, level, zone_id, zone_kind, zone_name, camera_id, sensor_name } = event
@@ -107,6 +63,7 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
   const situation = (around ? environmentStages : stages)[stage]
   const seconds = (Date.parse(event.ended_at) - Date.parse(event.started_at)) / 1000
   const video = event.clip_id !== null && can('recordings.view')
+  const incident = alone ? null : event.incident_id
   return (
     <div className="grid gap-5">
       {event.experimental && (
@@ -119,8 +76,8 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
           Se houver fogo, fumaça ou gás, saia do local e ligue 193, o número dos bombeiros.
         </Notice>
       )}
-      {around && <Scene event={event} />}
-      {video && <Video event={event} />}
+      {around && <EventScene event={event} />}
+      {video && <EventVideo event={event} />}
       <div className={around ? undefined : 'grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]'}>
         {!around && <EventPhoto event={event} whole className="aspect-[3/4] w-full rounded-field" />}
         <div className="grid gap-3">
@@ -153,8 +110,14 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
         <p className="text-sm text-soft">A câmera ajuda a perceber mais cedo, mas não substitui um detector certificado.</p>
       )}
       {details.passes && details.passes.length > 1 && <Passes event={event} passes={details.passes} />}
-      {(camera_id || sensor_name) && (
+      {(camera_id || sensor_name || incident) && (
         <div className="flex flex-wrap justify-end gap-2">
+          {incident && (
+            <Link to={incidentLink(incident)} className={action}>
+              <Siren aria-hidden className="size-4" />
+              Ver o incidente
+            </Link>
+          )}
           {sensor_name && can('settings.manage') && (
             <Link to="/configuracoes/ambiente" className={action}>
               <AlarmSmoke aria-hidden className="size-4" />
@@ -197,17 +160,20 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
 /**
  * Tudo o que se sabe de um acontecimento. Aberto, ele acompanha o que muda.
  * ``onReplay`` é para a própria página de gravações: lá o vídeo só precisa ir até o instante.
+ * ``alone`` é para a página do incidente, que não precisa de um caminho até ela mesma.
  */
 export function EventDialog({
   id,
   known,
   onClose,
   onReplay,
+  alone,
 }: {
   id: string | null
   known?: BehaviorEvent
   onClose: () => void
   onReplay?: (at: number) => void
+  alone?: boolean
 }) {
   const client = useQueryClient()
   const key = ['behavior-event', id]
@@ -232,7 +198,7 @@ export function EventDialog({
       wide
     >
       {event && !gone ? (
-        <Body event={event} onReplay={onReplay} />
+        <Body event={event} onReplay={onReplay} alone={alone} />
       ) : gone ? (
         <p className="text-soft">Este acontecimento já foi apagado pelo prazo de guarda.</p>
       ) : error ? (

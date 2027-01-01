@@ -5,6 +5,7 @@ import { Wordmark } from '@/components/brand'
 import { Dialog, Loading, useToast } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
 import { cx } from '@/lib/cx'
+import { useRiskNow } from '@/lib/incidents'
 import { useRealtime } from '@/lib/realtime'
 import { useCan, useMe, useSession } from '@/lib/session'
 import { applyTheme, useTheme } from '@/lib/theme'
@@ -22,6 +23,21 @@ const sideLink = ({ isActive }: { isActive: boolean }) =>
 function useVisibleItems(): NavItem[] {
   const can = useCan()
   return useMemo(() => allowed(navigation, can), [can])
+}
+
+/** Quantos incidentes sérios esperam por quem pode conferir. Aparece ao lado do menu deles. */
+function useWaiting(): string | null {
+  const count = useRiskNow(useCan()('incidents.review')).data?.pending
+  return count ? (count > 99 ? '99+' : String(count)) : null
+}
+
+function Waiting({ count, className }: { count: string; className?: string }) {
+  return (
+    <span className={cx('rounded-full bg-lens text-center font-semibold text-lens-ink tabular-nums', className)}>
+      {count}
+      <span className="sr-only"> para conferir</span>
+    </span>
+  )
 }
 
 function useSignOut() {
@@ -91,6 +107,7 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false)
   const notices = useNotices()
   const unseen = notices.notices.length
+  const waiting = useWaiting()
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -126,6 +143,7 @@ export function AppShell() {
             <NavLink key={to} to={to} end={to === '/'} className={sideLink}>
               <Icon aria-hidden className="size-5" />
               {label}
+              {to === '/incidentes' && waiting && <Waiting count={waiting} className="ml-auto min-w-6 px-1.5 text-sm" />}
             </NavLink>
           ))}
         </nav>
@@ -158,7 +176,12 @@ export function AppShell() {
         <nav aria-label="Principal" className="flex border-t border-line bg-deep pb-[env(safe-area-inset-bottom)]">
           {bar.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cx(barLink, isActive ? 'text-lens' : 'text-soft')}>
-              <Icon aria-hidden className="size-[1.35rem]" />
+              <span className="relative">
+                <Icon aria-hidden className="size-[1.35rem]" />
+                {to === '/incidentes' && waiting && (
+                  <Waiting count={waiting} className="absolute -top-1.5 left-3.5 min-w-4.5 px-1 text-[0.7rem] leading-4.5" />
+                )}
+              </span>
               {label}
             </NavLink>
           ))}

@@ -9,7 +9,7 @@ import type { BehaviorSettings, Level } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
 import { useSettings } from '@/lib/use-settings'
 
-type Counted = 'pacing_turns' | 'approaches' | 'repeated' | 'areas' | 'history_days'
+type Counted = 'pacing_turns' | 'approaches' | 'repeated' | 'areas' | 'cameras' | 'history_days'
 type Draft = Omit<BehaviorSettings, Counted | 'running_speed'> & Record<Counted, string> & { speed: string }
 
 const kmh = (speed: number) => String(Math.round(speed * 36) / 10)
@@ -20,6 +20,7 @@ const toDraft = ({ running_speed, ...rest }: BehaviorSettings): Draft => ({
   approaches: String(rest.approaches),
   repeated: String(rest.repeated),
   areas: String(rest.areas),
+  cameras: String(rest.cameras),
   history_days: String(rest.history_days),
 })
 const fromDraft = ({ speed, ...rest }: Draft, saved: BehaviorSettings): BehaviorSettings => ({
@@ -30,6 +31,7 @@ const fromDraft = ({ speed, ...rest }: Draft, saved: BehaviorSettings): Behavior
   approaches: Number(rest.approaches),
   repeated: Number(rest.repeated),
   areas: Number(rest.areas),
+  cameras: Number(rest.cameras),
   history_days: Number(rest.history_days),
 })
 
@@ -81,6 +83,17 @@ function Form({ saved, save }: { saved: BehaviorSettings; save: ReturnType<typeo
           {count('pacing_turns', 'Vai e vem: quantas voltas', 'Mudanças de direção no mesmo lugar, em até 5 minutos.', 2, 20)}
           {count('approaches', 'Aproximações da mesma zona', 'Quantas vezes a mesma pessoa chega perto e se afasta, em até 15 minutos.', 2, 20)}
           {count('areas', 'Zonas diferentes visitadas', 'Quantas zonas alguém percorre, voltando a alguma, em até 10 minutos.', 2, 20)}
+          {count('cameras', 'Câmeras diferentes percorridas', 'Quantas câmeras alguém percorre, voltando a alguma. Só conta se não havia mais ninguém à vista.', 2, 20)}
+          <DurationField
+            label="Percorrer as câmeras em até"
+            hint="Quem leva mais tempo do que isso não conta."
+            required
+            min={60}
+            max={3600}
+            value={draft.cameras_minutes * 60}
+            error={errors.fields.cameras_minutes}
+            onChange={(seconds) => change({ cameras_minutes: Math.round((seconds ?? 0) / 60) })}
+          />
           {count('repeated', 'Passagens pela mesma zona', 'Conta quem volta com roupa parecida. Pode não ser a mesma pessoa.', 2, 20)}
           <DurationField
             label="Lembrar das passagens por"

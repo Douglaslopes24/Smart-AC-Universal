@@ -11,6 +11,7 @@ import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
+  type TextareaHTMLAttributes,
   type SelectHTMLAttributes,
 } from 'react'
 import { cx } from '@/lib/cx'
@@ -118,6 +119,23 @@ export function TextField({ label, hint, error, className, ...rest }: FieldProps
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
           className={cx(control, invalid ? 'border-critical' : 'border-line')}
+          {...rest}
+        />
+      )}
+    </FieldShell>
+  )
+}
+
+export function TextAreaField({ label, hint, error, className, ...rest }: FieldProps & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <FieldShell {...{ label, hint, error, className }}>
+      {({ id, describedBy, invalid }) => (
+        <textarea
+          id={id}
+          rows={2}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
+          className={cx(control, 'min-h-20 py-2.5', invalid ? 'border-critical' : 'border-line')}
           {...rest}
         />
       )}

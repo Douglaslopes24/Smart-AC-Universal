@@ -2,6 +2,8 @@ import type { AuditEntry } from '@/lib/types'
 
 const roles: Record<string, string> = { admin: 'administrador', operator: 'operador', viewer: 'visualizador' }
 
+const conclusions: Record<string, string> = { confirmed: 'confirmado', harmless: 'sem risco', mistaken: 'alarme falso' }
+
 /** Frase para cada registro de auditoria. Uma ação desconhecida aparece pelo código, nunca some. */
 export function describeAudit({ action, username, details }: AuditEntry): string {
   const who = username ?? 'Sistema'
@@ -55,6 +57,12 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} mudou a análise de imagens da câmera ${name}`
     case 'camera.behavior_updated':
       return `${who} mudou o que é observado na câmera ${name}`
+    case 'camera.risk_updated':
+      return `${who} mudou o ajuste de risco da câmera ${name}`
+    case 'incident.reviewed':
+      return details.review === 'pending'
+        ? `${who} deixou o incidente ${name} para conferir depois`
+        : `${who} marcou o incidente ${name} como ${conclusions[String(details.review)] ?? details.review}`
     case 'camera.environment_updated':
       return `${who} mudou a busca por fogo, fumaça e água na câmera ${name}`
     case 'integration.updated':

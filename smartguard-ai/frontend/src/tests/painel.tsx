@@ -2,7 +2,7 @@
 
 import { render } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest'
-import type { Camera, Me } from '@/lib/types'
+import type { Camera, Incident, Me } from '@/lib/types'
 
 export const me: Me = {
   user: {
@@ -20,6 +20,21 @@ export const camera = {
   manufacturer: null, model: null, streams: { main: { codec: 'h264', width: 1000, height: 500, fps: 10, kbps: 900, audio: false, reorder: false } },
   status: { status: 'online', since: '2026-01-01T00:00:00Z', reason: null },
 } as unknown as Camera
+
+/** Um incidente de alguns minutos atrás, com a conta fechada. */
+export const incident = (changes: Partial<Incident> = {}): Incident => {
+  const at = new Date(Date.now() - 5 * 60_000).toISOString()
+  return {
+    id: 'i1', theme: 'people', title: 'Entrada em área restrita: Jardim', started_at: at, ended_at: at, open: false, score: 50, level: 'suspect',
+    stage: 'confirmed', notify: true, events: 1, camera_ids: ['c1'], sources: [{ kind: 'camera', id: 'c1', name: 'Quintal' }], environment_name: null,
+    is_simulation: false, keep_until: null, review: 'pending', note: null, reviewer: null, reviewed_at: null, lead: null,
+    reasons: [
+      { key: 'intrusion', points: 35, text: 'Entrada em área restrita em “Jardim”' },
+      { key: 'level', points: 15, text: 'Completa o mínimo do nível Suspeito, escolhido para “Jardim”' },
+    ],
+    ...changes,
+  }
+}
 
 type Answer = [number, unknown]
 /** Resposta a uma chamada. Recebe o que foi enviado e o endereço com os filtros. */

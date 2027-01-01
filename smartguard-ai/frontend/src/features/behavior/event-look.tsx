@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight, BrickWall, Car, ClockAlert, DoorClosed, Fence, FlaskConical, Footprints, Gauge, Hourglass, MoveHorizontal, Radar, Repeat, Route, ShieldAlert,
+  Waypoints,
   type LucideIcon,
 } from 'lucide-react'
 import { StillPhoto } from '@/components/still-photo'
@@ -22,6 +23,7 @@ const icons: Record<string, LucideIcon> = {
   approaches: Radar,
   repeated: Repeat,
   roaming: Route,
+  touring: Waypoints,
   vehicle: Car,
   unusual: ClockAlert,
   climbing: BrickWall,

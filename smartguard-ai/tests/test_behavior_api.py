@@ -126,6 +126,8 @@ async def test_an_event_explains_itself(app, admin):
     assert rules["pacing"]["by_camera"]
     assert not rules["intrusion"]["by_camera"]
     assert rules["repeated"]["label"] == "Passagens repetidas"
+    assert (rules["climbing"]["points"], rules["climbing"]["theme"]) == (40, "people")
+    assert (rules["co_sensor"]["points"], rules["co_sensor"]["theme"]) == (85, "fire")
 
 
 async def test_photos_of_who_was_there_and_of_each_pass(app, admin, settings):
