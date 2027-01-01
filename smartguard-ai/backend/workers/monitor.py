@@ -32,6 +32,7 @@ LABELS = {
     "vision": "Análise de imagens",
     "engine": "Análise de comportamento",
     "integrations": "Integrações",
+    "notifier": "Alertas no celular",
     "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }

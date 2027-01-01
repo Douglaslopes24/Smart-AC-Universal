@@ -1,6 +1,6 @@
 """Incidentes: lista, explicação da nota, histórico e o que uma pessoa concluiu."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -12,23 +12,22 @@ from backend.api.deps import Bus, ClientIp, DbSession, Principal, require
 from backend.api.errors import not_found
 from backend.api.routers.behavior import EventOut, event_out, read_cursor
 from backend.api.schemas import Input, Output, Page
-from backend.auth import audit
 from backend.auth.permissions import Permission
 from backend.behavior.registry import OCCURRENCES
 from backend.core.clock import utcnow
 from backend.database.models import BehaviorEvent, Incident
-from backend.risk_engine import history, retention
+from backend.risk_engine import history
+from backend.risk_engine import review as reviews
 from backend.risk_engine.assessment import Theme
 from backend.risk_engine.incidents import leads_of
 from backend.risk_engine.levels import LEVELS, Level
-from backend.risk_engine.policy import RiskPlan, RiskSettings
-from backend.risk_engine.view import UPDATED, summary
+from backend.risk_engine.review import Review, Reviewer
+from backend.risk_engine.view import summary
 from backend.system import settings as system_settings
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidentes"])
 Viewer = Annotated[Principal, Depends(require(Permission.INCIDENTS_VIEW))]
-Reviewer = Annotated[Principal, Depends(require(Permission.INCIDENTS_REVIEW))]
-Review = Literal["pending", "confirmed", "harmless", "mistaken"]
+Judge = Annotated[Principal, Depends(require(Permission.INCIDENTS_REVIEW))]
 
 
 class ReasonOut(Output):
@@ -165,25 +164,11 @@ async def read_incident(incident_id: UUID, _: Viewer, session: DbSession) -> Inc
 
 @router.put("/{incident_id}/review")
 async def review(
-    incident_id: UUID, body: ReviewIn, principal: Reviewer, session: DbSession, bus: Bus, ip: ClientIp
+    incident_id: UUID, body: ReviewIn, principal: Judge, session: DbSession, bus: Bus, ip: ClientIp
 ) -> IncidentOut:
     """O que aconteceu de verdade. ``pending`` volta atrás."""
     incident = await _get(session, incident_id, lock=True)
-    settings = await system_settings.load(session, "risk", RiskSettings)
-    incident.review, incident.note = body.review, body.note or None
-    undone = body.review == "pending"
-    incident.reviewed_by = None if undone else principal.user.id
-    incident.reviewer = None if undone else principal.user.full_name
-    incident.reviewed_at = None if undone else utcnow()
-    kept = retention.keeps(incident, RiskPlan(settings))
-    incident.keep_until = utcnow() + timedelta(days=settings.keep_days) if kept else None
-    audit.record(
-        session, "incident.reviewed", user=principal.user, entity="incident", entity_id=incident.id, ip=ip,
-        details={"name": incident.title, "review": body.review, "from": incident.started_at.isoformat()},
-    )  # fmt: skip
-    found = summary(incident, await _lead(session, incident))
-    # Antes dos vídeos: o motor pode estar com um deles, à espera deste incidente.
-    await session.commit()
-    await retention.after_review(session, incident_id)
-    await bus.publish(UPDATED, {"news": "review", "incident": found})
-    return IncidentOut.model_validate(found)
+    reviewer = Reviewer(principal.user.full_name, principal.user, ip)
+    return IncidentOut.model_validate(
+        await reviews.review(session, bus, incident, body.review, body.note or None, reviewer)
+    )

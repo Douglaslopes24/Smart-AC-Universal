@@ -17,7 +17,7 @@ from backend.database.models import Clip
 from backend.database.session import Database
 from backend.recorder import index, mpegts
 from backend.recorder.clips import photograph
-from backend.recorder.files import clip_folder
+from backend.recorder.files import AFTERWARDS, clip_folder
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +79,7 @@ class Glance:
             if found is not None:
                 file, offset = found
                 if await photograph(file, folder, offset, indexed=False):
+                    (folder / AFTERWARDS).unlink(missing_ok=True)
                     return True
         return False
 
@@ -110,6 +111,8 @@ class Glance:
         source = folder / f"{uuid.uuid4().hex}.jpg"
         source.write_bytes(image)
         try:
+            # Quem estava em cena já pode ter mudado de lugar: não serve para apontar ninguém.
+            (folder / AFTERWARDS).touch()
             return await photograph(source, folder, 0)
         finally:
             source.unlink(missing_ok=True)

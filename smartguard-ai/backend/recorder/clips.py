@@ -24,7 +24,7 @@ from backend.core.process import ProcessTimeoutError, run
 from backend.database.models import Camera, Clip
 from backend.database.session import Database
 from backend.recorder import index, mpegts
-from backend.recorder.files import JOIN, Segment, clip_folder, cover
+from backend.recorder.files import AFTERWARDS, JOIN, Segment, clip_folder, cover
 from backend.recorder.storage import measure
 
 logger = logging.getLogger(__name__)
@@ -274,7 +274,8 @@ class ClipMaker:
         try:
             await self._remux(clip, pieces, listing, partial)
             info = await self._inspect(partial)
-            await photograph(partial, folder, offset_of(pieces, clip.occurred_at))
+            if await photograph(partial, folder, offset_of(pieces, clip.occurred_at)):
+                (folder / AFTERWARDS).unlink(missing_ok=True)
             digest = await asyncio.to_thread(_sha256, partial)
             partial.rename(video)
         finally:

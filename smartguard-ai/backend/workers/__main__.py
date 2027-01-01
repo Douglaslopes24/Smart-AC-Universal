@@ -10,6 +10,7 @@ WORKERS = {
     "vision": ("backend.detection.worker", "VisionWorker"),
     "engine": ("backend.behavior.worker", "EngineWorker"),
     "integrations": ("backend.integrations.worker", "IntegrationsWorker"),
+    "notifier": ("backend.notifications.worker", "NotifierWorker"),
 }
 
 

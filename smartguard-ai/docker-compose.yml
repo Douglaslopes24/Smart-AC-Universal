@@ -144,6 +144,24 @@ services:
       retries: 3
       start_period: 20s
 
+  # Leva os alertas ao Telegram e ao WhatsApp, e traz as respostas. Nada da internet chega até ele: é ele quem pergunta.
+  notifier:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "notifier"]
+    environment:
+      <<: *env
+      SMARTGUARD_TELEGRAM_URL: ${SMARTGUARD_TELEGRAM_URL:-https://api.telegram.org}
+      SMARTGUARD_WHATSAPP_URL: ${SMARTGUARD_WHATSAPP_URL:-https://graph.facebook.com/v26.0}
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    # Ao desligar, termina de enviar o que já começou.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "notifier"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
   # Motor de análise alternativo, para quem tem um acelerador que só ele usa (Google Coral, Hailo) ou já o prefere.
   # Para ligar: COMPOSE_PROFILES=frigate no arquivo .env, e depois escolha "Frigate" nos ajustes de cada câmera.
   # Não abre portas: a tela e a gravação continuam sendo as do SmartGuard.

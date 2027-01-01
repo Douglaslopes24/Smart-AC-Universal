@@ -75,8 +75,9 @@ class IntegrationsWorker(Worker):
 
     async def _listen(self) -> None:
         async for raw in self.bus.listen():
-            match json.loads(raw).get("type"):
-                case "integration.changed":
+            message = json.loads(raw)
+            match message.get("type"):
+                case "integration.changed" if message["data"].get("key") == KEY:
                     # Salvar de novo, mesmo sem mudar nada, é pedir outra tentativa.
                     self._rejoin = True
                     self.wake.set()

@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     mqtt_user: str = "smartguard"
     mqtt_password: SecretStr | None = None
 
+    # Para onde vão as mensagens. Outro endereço é um ambiente de testes, e as mensagens são marcadas assim.
+    telegram_url: str = "https://api.telegram.org"
+    whatsapp_url: str = "https://graph.facebook.com/v26.0"
+
     # Partes opcionais ligadas no Docker Compose, separadas por vírgula. Exemplo: "frigate".
     profiles: str = ""
     frigate_url: str = "http://frigate:5000"

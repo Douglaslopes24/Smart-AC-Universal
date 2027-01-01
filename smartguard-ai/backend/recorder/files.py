@@ -18,6 +18,8 @@ from pathlib import Path, PurePosixPath
 RECORDINGS = "recordings"
 CLIPS = "clips"
 OPEN = ".open"
+# Existe na pasta de um clipe enquanto a foto dele foi tirada um pouco depois do acontecimento.
+AFTERWARDS = "afterwards"
 _NAME = re.compile(r"(\d{2})(\d{2})(\d{2})(\d{3})-(\d{1,8})\.ts")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)

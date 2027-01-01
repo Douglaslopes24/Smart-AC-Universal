@@ -17,7 +17,7 @@ class Integration(Base):
 
     __tablename__ = "integrations"
 
-    # "home_assistant"...
+    # "home_assistant", "telegram", "whatsapp"...
     key: Mapped[str] = mapped_column(String(32), primary_key=True)
     enabled: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     config: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
