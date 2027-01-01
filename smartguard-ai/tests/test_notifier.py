@@ -636,7 +636,11 @@ async def test_too_many_alerts_become_one_warning(admin, service, book):  # noqa
 
 
 @pytest.mark.media
-async def test_whatsapp_templates_are_created_and_then_used(app, admin, service, book, settings, filmed):  # noqa: F811
+async def test_whatsapp_templates_are_created_and_then_used(
+    app, admin, service, book, settings, filmed, monkeypatch  # noqa: F811
+):  # fmt: skip
+    from backend.notifications import line
+
     await service.connect("whatsapp")
     await service.person("Rui", RUI, "whatsapp", photo=True, video=True)
     status = await service.until(lambda: _in_state(service, "online", "whatsapp"))
@@ -653,8 +657,17 @@ async def test_whatsapp_templates_are_created_and_then_used(app, admin, service,
 
     await service.until(lambda: is_now("PENDING"))
     service.whatsapp.approve()
-    await app.state.bus.publish("integration.changed", {"key": "whatsapp"})
+    # Ninguém avisa da aprovação: enquanto ela não vem, a conta é consultada a cada minuto, e não a cada dez.
+    service.worker.changed.set()
+    await asyncio.sleep(0.2)
+    assert await is_now("PENDING")
+    monkeypatch.setattr(line, "_APPROVAL_SECONDS", 0)
+    service.worker.changed.set()
     await service.until(lambda: is_now("APPROVED"))
+    asked = len(service.whatsapp.calls)
+    service.worker.changed.set()
+    await asyncio.sleep(0.2)
+    assert len(service.whatsapp.calls) == asked
 
     gate, at = await add_camera(admin), ago(seconds=30)
     clip = await with_video(app, settings, filmed, gate, at)

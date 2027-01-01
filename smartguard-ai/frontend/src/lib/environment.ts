@@ -8,7 +8,7 @@ import type { Tone } from '@/components/ui'
 import { api } from './api'
 import { number } from './format'
 import { useLive } from './realtime'
-import { every, patch } from './refresh'
+import { every, overtake, patch, settle } from './refresh'
 import type { BehaviorEvent, FoundSensor, Hazard, HomeAssistant, IntegrationStatus, Sensor, SensorKind, SensorLive, Watchfulness } from './types'
 
 interface HazardLook {
@@ -112,6 +112,7 @@ export function useHomeAssistant(enabled = true) {
   useLive<IntegrationStatus & { key: string }>('integration.status', ({ key, ...status }) => {
     if (key !== 'home_assistant') return
     patch<HomeAssistant>(client, HOME, (old) => ({ ...old, status }))
+    void overtake(client, HOME)
     void client.invalidateQueries({ queryKey: FOUND })
   })
   const query = useQuery({
@@ -122,7 +123,7 @@ export function useHomeAssistant(enabled = true) {
     staleTime: 0,
     enabled,
   })
-  return { ...query, set: (value: HomeAssistant) => client.setQueryData(HOME, value), refresh: () => client.invalidateQueries({ queryKey: HOME }) }
+  return { ...query, set: (value: HomeAssistant) => settle(client, HOME, value), refresh: () => client.invalidateQueries({ queryKey: HOME }) }
 }
 
 /** O que existe no Home Assistant e pode ser cadastrado. */

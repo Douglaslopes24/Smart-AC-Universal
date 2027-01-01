@@ -6,7 +6,7 @@ import type { Tone } from '@/components/ui'
 import { api } from './api'
 import { sinceText } from './format'
 import { useLive } from './realtime'
-import { every, patch } from './refresh'
+import { every, overtake, patch, settle } from './refresh'
 import type { AlertTopic, Channel, ChannelState, ChannelStatus, MessageTemplate, Recipient, SentMessage, TelegramChat } from './types'
 import { usePages } from './use-pages'
 
@@ -61,9 +61,10 @@ type StatusNews = ChannelStatus & { key: string }
 /** Os aplicativos e como vai a conexão de cada um. */
 export function useChannels() {
   const client = useQueryClient()
-  useLive<StatusNews>('integration.status', ({ key, ...status }) =>
-    patch<ChannelState[]>(client, STATES, (old) => old.map((item) => (item.channel === key ? { ...item, status } : item))),
-  )
+  useLive<StatusNews>('integration.status', ({ key, ...status }) => {
+    patch<ChannelState[]>(client, STATES, (old) => old.map((item) => (item.channel === key ? { ...item, status } : item)))
+    void overtake(client, STATES)
+  })
   // Os avisos só são ouvidos com esta parte da tela aberta. Ao abrir, a situação guardada pode ser antiga.
   return useQuery({ queryKey: STATES, queryFn: () => api.get<ChannelState[]>('/notifications/channels'), refetchInterval: every(15_000), staleTime: 0 })
 }
@@ -75,10 +76,11 @@ export function useChannel<T extends ChannelState>(channel: Channel) {
   useLive<StatusNews>('integration.status', ({ key: changed, ...status }) => {
     if (changed !== channel) return
     patch<T>(client, key, (old) => ({ ...old, status }))
+    void overtake(client, key)
     if (channel === 'whatsapp') void client.invalidateQueries({ queryKey: TEMPLATES })
   })
   const query = useQuery({ queryKey: key, queryFn: () => api.get<T>(channelUrl(channel)), refetchInterval: every(15_000), staleTime: 0 })
-  return { ...query, set: (value: T) => client.setQueryData(key, value), refresh: () => client.invalidateQueries({ queryKey: key }) }
+  return { ...query, set: (value: T) => settle(client, key, value), refresh: () => client.invalidateQueries({ queryKey: key }) }
 }
 
 export const useTemplates = () =>

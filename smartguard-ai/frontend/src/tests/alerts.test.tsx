@@ -307,7 +307,7 @@ describe('alertas', () => {
     await openPanel('/configuracoes')
     await row()
     expect(screen.queryByRole('link', { name: 'Ajustar o Telegram' })).toBeNull()
-    expect(screen.queryByText('Para todos')).toBeNull()
+    expect(screen.queryByText('Regras para todos')).toBeNull()
     const menu = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
     expect(menu).toContain('/configuracoes/alertas')
     expect(menu).not.toContain('/configuracoes/telegram')
@@ -373,6 +373,7 @@ describe('Telegram e WhatsApp', () => {
     fireEvent.change(field, { target: { value: ' 123456:segredo-do-robo ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Conectar' }))
     expect(await screen.findByText('Conectando')).toBeTruthy()
+    await waitFor(() => expect(field.value).toBe(''))
     expect(fake.sent).toEqual([{ call: 'PUT /api/v1/integrations/telegram', body: { enabled: true, token: '123456:segredo-do-robo' } }])
     expect([field.value, field.required, field.placeholder]).toEqual(['', false, 'Guardado'])
     expect(document.body.innerHTML).not.toContain('segredo-do-robo')
@@ -380,6 +381,30 @@ describe('Telegram e WhatsApp', () => {
     act(() => tell('integration.status', { key: 'telegram', ...telegram().status }))
     expect((await screen.findByText('@casa_bot')).closest('p')!.textContent).toMatch(/^@casa_bot, conectado há 1 h/)
     expect(screen.getByRole('link', { name: 'Escolher quem recebe' })).toBeTruthy()
+  })
+
+  it('mostra que conectou mesmo quando o aviso chega antes da resposta', async () => {
+    fake.routes['PUT /api/v1/integrations/telegram'] = () => {
+      // O serviço conectou em milissegundos. A resposta do botão ainda traz a situação de antes.
+      robot = telegram()
+      tell('integration.status', { key: 'telegram', ...robot.status })
+      return [200, telegram({ status: { ...whatsapp().status, state: 'connecting' } })]
+    }
+    await openPanel('/configuracoes/telegram')
+    fireEvent.change(await screen.findByLabelText('Token'), { target: { value: '123456:segredo-do-robo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar' }))
+    expect(await screen.findByText('Conectado')).toBeTruthy()
+    expect(screen.getByText('@casa_bot')).toBeTruthy()
+  })
+
+  it('no celular, troca de seção pela lista', async () => {
+    await openPanel('/configuracoes/telegram')
+    const list = await screen.findByLabelText<HTMLSelectElement>('Seção')
+    expect(list.value).toBe('telegram')
+    expect([...list.options].map((option) => option.text)).toContain('Armazenamento')
+    fireEvent.change(list, { target: { value: 'whatsapp' } })
+    expect(await screen.findByRole('heading', { name: 'Modelos de mensagem' })).toBeTruthy()
+    expect(list.value).toBe('whatsapp')
   })
 
   it('mostra por que o token não foi aceito', async () => {

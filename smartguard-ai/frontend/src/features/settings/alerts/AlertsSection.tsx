@@ -28,15 +28,17 @@ function Channels({ states }: { states: ChannelState[] }) {
           const { icon: Icon, label, settings } = channels[channel]
           const look = connections[status.state]
           return (
-            <li key={channel} data-channel={channel} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+            <li key={channel} data-channel={channel} className="flex items-center gap-3 py-2">
               <Icon aria-hidden className="size-5 shrink-0 text-soft" />
-              <div className="min-w-0 flex-1 basis-40">
-                <p className="font-semibold">{label}</p>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-x-3">
+                  <span className="font-semibold">{label}</span>
+                  {saved && <Status tone={look.tone}>{look.label}</Status>}
+                </p>
                 <p className="text-sm break-words text-soft">
                   {saved ? (enabled && status.detail) || identity(status) : channel === 'telegram' ? 'Gratuito, com um robô seu.' : 'Pela API oficial, com um número próprio.'}
                 </p>
               </div>
-              {saved && <Status tone={look.tone}>{look.label}</Status>}
               {can('settings.manage') && (
                 <Link
                   to={settings}
@@ -83,7 +85,7 @@ function TestResult({ recipient, id }: { recipient: Recipient; id: string }) {
   return (
     <p role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm">
       <Status tone={look?.tone ?? 'neutral'}>{look ? `Teste: ${look.text.toLowerCase().replace('whatsapp', 'WhatsApp')}` : 'Enviando o teste'}</Status>
-      {data?.error && data.status !== 'sent' && <span className="text-soft">{data.error}</span>}
+      {data?.error && data.status !== 'sent' && data.error !== recipient.problem && <span className="text-soft">{data.error}</span>}
     </p>
   )
 }
@@ -133,7 +135,7 @@ function Person({ recipient, state, onEdit }: { recipient: Recipient; state: Cha
         {recipient.enabled && recipient.problem && <p className="mt-0.5 text-sm break-words text-soft">{recipient.problem}</p>}
         {test.data && <TestResult recipient={recipient} id={test.data.id} />}
       </div>
-      <div className="-mr-2 flex flex-wrap items-center gap-1">
+      <div className="-mr-2 -ml-3 flex flex-wrap items-center gap-1 sm:ml-0">
         {working && (
           <Button small variant="ghost" icon={MailCheck} busy={test.isPending} aria-label={`Enviar um teste para ${recipient.name}`} onClick={() => test.mutate()}>
             Testar
@@ -265,10 +267,10 @@ function General({ saved, save }: { saved: AlertSettings; save: ReturnType<typeo
   )
   const here = window.location.origin
   return (
-    <Panel title="Para todos">
+    <Panel title="Regras para todos">
       <form onSubmit={submit} className="grid gap-5">
         {errors.message && <Notice tone="critical" title={errors.message} />}
-        <div>
+        <div className="min-w-0">
           <TextField
             label="Endereço do painel"
             hint="Vira o atalho “Abrir no painel” nas mensagens. Precisa funcionar no celular de quem recebe. Em branco, as mensagens vão sem ele."

@@ -29,6 +29,8 @@ _FIRST_WAIT, _LONGEST_WAIT = 5.0, 300.0
 _REFUSED_WAIT = 1800.0
 # De quanto em quanto tempo a conta é consultada de novo, mesmo com tudo bem.
 _EXAMINE_SECONDS = 600.0
+# A aprovação de um modelo costuma vir em minutos, e sem ela o alerta só chega a quem escreveu há pouco.
+_APPROVAL_SECONDS = 55.0
 
 
 class Line(ABC):
@@ -75,6 +77,11 @@ class Line(ABC):
     def online(self) -> bool:
         return self.messenger is not None and self._status["state"] == "online"
 
+    @property
+    def rhythm(self) -> float:
+        """Segundos entre duas consultas, com tudo bem."""
+        return _EXAMINE_SECONDS
+
     def can_send(self, _: str) -> bool:
         """``kind`` é ``video``, ``photo`` ou ``text``."""
         return True
@@ -110,7 +117,7 @@ class Line(ABC):
     async def check(self) -> None:
         """Confere o outro lado, se já é hora."""
         now = time.monotonic()
-        due = self._examined_at + _EXAMINE_SECONDS if self.online else self._ready_at
+        due = self._examined_at + self.rhythm if self.online else self._ready_at
         if self.messenger is None or now < due:
             await self.write()
             return
@@ -273,6 +280,12 @@ class WhatsAppLine(Line):
     @property
     def business(self) -> whatsapp.WhatsAppBusiness | None:
         return self.messenger if isinstance(self.messenger, whatsapp.WhatsAppBusiness) else None
+
+    @property
+    def rhythm(self) -> float:
+        templates = self._status["info"].get("templates", {})
+        waiting = any(template["status"] in ("PENDING", "IN_APPEAL") for template in templates.values())
+        return _APPROVAL_SECONDS if waiting else _EXAMINE_SECONDS
 
     def can_send(self, kind: str) -> bool:
         approved = self.business.approved if self.business else ()

@@ -19,6 +19,15 @@ export function patch<T>(client: QueryClient, key: QueryKey, change: (old: T) =>
 }
 
 /**
+ * Mostra a resposta de quem acabou de salvar e confere em seguida. O serviço pode reagir tão depressa que o aviso
+ * dele chega antes desta resposta, e ela traria de volta a situação anterior.
+ */
+export function settle<T>(client: QueryClient, key: QueryKey, value: T): void {
+  client.setQueryData<T>(key, value)
+  void client.invalidateQueries({ queryKey: key })
+}
+
+/**
  * Refaz as buscas que já estavam a caminho quando um aviso chegou: elas trariam o estado de antes dele.
  * Só para avisos raros. Com muitos por segundo, nenhuma busca chegaria ao fim.
  */

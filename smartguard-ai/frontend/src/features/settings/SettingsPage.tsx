@@ -1,8 +1,8 @@
 import {
   BellRing, Building2, Cctv, Flame, Gauge, HardDrive, HouseWifi, MessageCircle, ScanSearch, Send, Shapes, TriangleAlert, UsersRound,
 } from 'lucide-react'
-import { Navigate, NavLink, Outlet } from 'react-router-dom'
-import { PageHeader } from '@/components/ui'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { PageHeader, SelectField } from '@/components/ui'
 import { allowed } from '@/layout/navigation'
 import { cx } from '@/lib/cx'
 import { useCan } from '@/lib/session'
@@ -31,13 +31,28 @@ export function SettingsIndex() {
 }
 
 export function SettingsPage() {
-  const can = useCan()
+  const shown = allowed(sections, useCan())
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   return (
     <>
       <PageHeader title="Configurações" />
       <div className="grid gap-5 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-8">
-        <nav aria-label="Seções" className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:grid lg:content-start lg:px-0">
-          {allowed(sections, can).map(({ to, label, icon: Icon }) => (
+        {/* Em telas estreitas são seções demais para abas: a lista do próprio aparelho mostra todas de uma vez. */}
+        <SelectField
+          label="Seção"
+          className="lg:hidden"
+          value={shown.find(({ to }) => pathname.split('/')[2] === to)?.to ?? ''}
+          onChange={(event) => void navigate(`/configuracoes/${event.target.value}`)}
+        >
+          {shown.map(({ to, label }) => (
+            <option key={to} value={to}>
+              {label}
+            </option>
+          ))}
+        </SelectField>
+        <nav aria-label="Seções" className="hidden gap-1 lg:grid lg:content-start">
+          {shown.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

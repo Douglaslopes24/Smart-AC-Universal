@@ -25,7 +25,7 @@ function Row({ message }: { message: SentMessage }) {
     <li data-message={message.kind} className="flex items-start gap-3 py-3">
       <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
       <div className="min-w-0 flex-1">
-        <h3 className="leading-snug font-semibold break-words">{title}</h3>
+        <h3 className="leading-snug font-semibold break-words">{message.kind === 'test' ? 'Mensagem de teste' : title}</h3>
         <p className="text-sm text-soft">
           Para {person}, pelo {label}, <span className="tabular-nums">{sinceText(sent_at ?? created_at)}</span>
           {status === 'sent' && media && `, ${attached[media]}`}
