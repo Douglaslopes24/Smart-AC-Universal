@@ -44,5 +44,6 @@ SMARTGUARD_URL=https://localhost tests/recovery.sh
 ## Limites que este sistema respeita
 
 - Uma pessoa rastreada recebe um número temporário. Ele não é uma identidade e não existe reconhecimento facial.
-- O sistema separa **detecção** (algo foi visto), **suspeita** (um comportamento foi medido) e **confirmação** (uma pessoa revisou). Presença ou aparência, sozinhas, nunca viram acusação.
+- Para notar quem passa várias vezes, o sistema compara as cores da roupa por até duas horas. Isso não vai para o banco nem para a tela, e o aviso diz que pode não ser a mesma pessoa.
+- O sistema separa **detecção** (algo foi visto), **suspeita** (um comportamento foi medido) e **confirmação** (o fato se manteve por tempo suficiente, ou uma pessoa revisou). Presença ou aparência, sozinhas, nunca viram acusação.
 - A detecção visual de fogo e fumaça **não substitui** detectores certificados.

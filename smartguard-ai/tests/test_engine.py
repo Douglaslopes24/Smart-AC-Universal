@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from backend.behavior.policy import HourProfile
 from backend.behavior.store import EventStore, hour_profiles
@@ -385,18 +385,49 @@ async def test_video_follows_the_recording_settings(app, admin, engine, recordin
 
 
 async def test_events_close_together_share_the_video(app, admin, engine):
-    """Duas pessoas pulando o muro com segundos de diferença não geram dois vídeos quase iguais."""
+    """Uma entrada atrás da outra fica em um vídeo só, com as margens inteiras em volta de cada uma."""
     camera_id = await add_camera(admin)
     await draw(admin, camera_id, GARDEN)
-    people = [walk((-6, 9 + i), (0, 9 + i), 4.0, (6, 9 + i), start=start) for i, start in enumerate((0, 8, 70))]
+    people = [walk((-6, 9 + i), (0, 9 + i), 4.0, (6, 9 + i), start=i * 50) for i in range(4)]
     await send(app, camera_id, filmed(*people))
     worker = await engine()
     await read_on(worker)
     await worker.save()
     found = await rows(app)
-    assert len(found) == 3
-    assert found[0].clip_id == found[1].clip_id != found[2].clip_id
-    assert len(await rows(app, Clip)) == 2
+    assert len(found) == 4
+    first, second = sorted(await rows(app, Clip), key=lambda clip: clip.started_at)
+    # Com a terceira, o primeiro vídeo passaria do tamanho máximo. Ela começa outro.
+    assert [event.clip_id for event in found] == [first.id, first.id, second.id, second.id]
+    for event in found:
+        clip = first if event.clip_id == first.id else second
+        assert clip.started_at <= event.occurred_at - timedelta(seconds=15)
+        assert clip.ended_at >= event.occurred_at + timedelta(seconds=45)
+    assert first.ended_at == found[1].occurred_at + timedelta(seconds=45)
+
+
+async def test_a_shared_video_is_named_after_the_worst_and_is_not_changed_once_ready(app, admin, engine):
+    camera_id = await add_camera(admin)
+    await draw(admin, camera_id, GARDEN, level="attention")
+    await draw(admin, camera_id, square("protected", 4, 10), "Cofre", level="critical")
+    worker = await engine()
+    await send(app, camera_id, filmed(walk((-6, 10), (1, 10), 4.0, (5, 10), 20.0)))
+    await read_on(worker)
+    await worker.save()
+    garden, vault = await rows(app)
+    (clip,) = await rows(app, Clip)
+    assert (garden.clip_id, vault.clip_id) == (clip.id, clip.id)
+    assert (clip.title, clip.occurred_at) == ("Entrada em área restrita: Cofre", vault.occurred_at)
+    assert clip.details == {"rule": "intrusion", "event": str(vault.id), "level": "critical"}
+
+    async with app.state.db.session() as session:
+        await session.execute(update(Clip).values(status="ready"))
+    late = walk((-6, 8), (1, 8), 2.0, (-6, 8), start=40)
+    await send(app, camera_id, filmed(late))
+    await read_on(worker)
+    await worker.save()
+    other = (await rows(app))[-1]
+    assert other.clip_id not in (None, clip.id)
+    assert (await rows(app, Clip))[0].ended_at == clip.ended_at
 
 
 async def test_old_records_are_deleted_in_their_own_time(app, admin, engine):

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Clapperboard, Download, History, Lock, LockOpen, Play, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Dialog, Empty, IconButton, LoadError, Loading, Notice, SelectField, Status, useConfirm, useToast } from '@/components/ui'
+import { Button, Dialog, Empty, IconButton, LoadError, Loading, SelectField, Status, useConfirm, useToast } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
 import { useCameras } from '@/lib/cameras'
 import { bytes, dateTime, length, shortDate, timeWithSeconds } from '@/lib/format'
@@ -11,6 +11,7 @@ import { useCan } from '@/lib/session'
 import type { Clip } from '@/lib/types'
 import { SimulationBadge } from '../cameras/camera-status'
 import { clipKinds, ClipProgress } from './clip-look'
+import { ClipVideo } from './ClipVideo'
 
 const seconds = (clip: Clip) =>
   clip.duration_ms ? clip.duration_ms / 1000 : (Date.parse(clip.ended_at) - Date.parse(clip.started_at)) / 1000
@@ -80,7 +81,7 @@ function Card({ clip, onOpen }: { clip: Clip; onOpen: () => void }) {
         </p>
         <p className="mt-auto pt-1 text-sm text-soft">
           {clip.protected ? (
-            <Status tone="attention" icon={Lock}>
+            <Status tone="ok" icon={Lock}>
               Guardado sem prazo
             </Status>
           ) : (
@@ -130,45 +131,10 @@ function Card({ clip, onOpen }: { clip: Clip; onOpen: () => void }) {
 }
 
 function Watch({ clip, onClose }: { clip: Clip | null; onClose: () => void }) {
-  const [failed, setFailed] = useState(false)
   const name = clip && (clip.title || clipKinds[clip.kind].label)
   return (
-    <Dialog
-      open={clip !== null}
-      onClose={() => {
-        setFailed(false)
-        onClose()
-      }}
-      title={name ?? ''}
-      description={clip && `${clip.camera_name}, ${dateTime(clip.occurred_at)}`}
-      wide
-    >
-      {clip && (
-        <div className="grid gap-3">
-          {failed ? (
-            <>
-              <img src={clipFile(clip.id, 'photo.jpg')} alt={`Foto do momento em ${clip.camera_name}`} className="w-full rounded-field" />
-              <Notice tone="attention" title="Este navegador não abre o formato deste vídeo">
-                Baixe o arquivo e abra em um programa de vídeo.
-              </Notice>
-            </>
-          ) : (
-            <video
-              src={clipFile(clip.id, 'video.mp4')}
-              poster={clipFile(clip.id, 'photo.jpg')}
-              controls
-              autoPlay
-              muted
-              playsInline
-              onError={() => setFailed(true)}
-              className="aspect-video w-full rounded-field bg-black"
-            />
-          )}
-          {clip.missing_ms > 0 && (
-            <p className="text-sm text-soft">Faltam {length(clip.missing_ms / 1000)} de imagem neste período. A câmera não estava gravando.</p>
-          )}
-        </div>
-      )}
+    <Dialog open={clip !== null} onClose={onClose} title={name ?? ''} description={clip && `${clip.camera_name}, ${dateTime(clip.occurred_at)}`} wide>
+      {clip && <ClipVideo clip={clip} />}
     </Dialog>
   )
 }

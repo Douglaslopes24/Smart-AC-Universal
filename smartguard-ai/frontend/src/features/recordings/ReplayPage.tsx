@@ -2,9 +2,11 @@ import { Cctv } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Empty, LoadError, Loading, Notice, SelectField, TextField } from '@/components/ui'
+import { useEventMarks } from '@/lib/behavior'
 import { useCameras } from '@/lib/cameras'
 import { useMarks } from '@/lib/detection'
 import { useRecordedDays, useRecordingStatus, useTimeline } from '@/lib/recordings'
+import { useCan } from '@/lib/session'
 import type { Camera } from '@/lib/types'
 import { useNow } from '@/lib/use-now'
 import { clockField, dayOf, instantAt, parseClock, secondsOfDay } from '@/lib/zoned'
@@ -47,6 +49,7 @@ function Player({ cameras, camera, start, onPlace }: {
   onPlace: (camera: string, at: number | null) => void
 }) {
   const now = useNow(10_000)
+  const can = useCan()
   const replay = useReplay(camera.id, start)
   const { at, jumps, seek } = replay
   const [day, setDay] = useState(() => dayOf(start ?? Date.now()))
@@ -54,6 +57,7 @@ function Player({ cameras, camera, start, onPlace }: {
   const days = useRecordedDays(camera.id)
   const timeline = useTimeline(camera.id, day)
   const marks = useMarks(camera.id, day)
+  const events = useEventMarks(camera.id, day, can('incidents.view'))
   const status = useRecordingStatus().of(camera.id)
   const spans = timeline.data?.spans
   const today = dayOf(now)
@@ -101,7 +105,17 @@ function Player({ cameras, camera, start, onPlace }: {
       </div>
       <div className="min-w-0 xl:col-start-1 xl:row-span-3 xl:row-start-1">
         <Stage camera={camera} replay={replay} next={next} onLatest={hasAny ? () => void latest() : undefined}>
-          <Timeline day={day} data={timeline.data} marks={marks.data} at={at} jumps={jumps} now={now} selection={selection} onSeek={go} />
+          <Timeline
+            day={day}
+            data={timeline.data}
+            marks={marks.data}
+            events={events.data}
+            at={at}
+            jumps={jumps}
+            now={now}
+            selection={selection}
+            onSeek={go}
+          />
         </Stage>
         {timeline.error && <LoadError error={timeline.error} retry={() => void timeline.refetch()} />}
       </div>
@@ -121,7 +135,7 @@ function Player({ cameras, camera, start, onPlace }: {
         onSelection={setSelection}
         className="xl:col-start-1 xl:row-start-4"
       />
-      <DayList data={timeline.data} onSeek={go} className="self-start xl:col-start-2 xl:row-span-2 xl:row-start-3" />
+      <DayList data={timeline.data} events={events.data} onSeek={go} className="self-start xl:col-start-2 xl:row-span-2 xl:row-start-3" />
     </div>
   )
 }

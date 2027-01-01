@@ -93,7 +93,7 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 
 1. `vision` lê o stream secundário, detecta com YOLO e associa as detecções com ByteTrack (seção 6.11).
 2. Cada atualização de rastro vai para um Redis Stream. A imagem é descartada depois da análise. Ficam uma foto pequena de quem passou e o trajeto.
-3. `engine` aplica as zonas, mede permanência, passagens, direção e velocidade, e gera **eventos comportamentais**.
+3. `engine` aplica as zonas, mede permanência, passagens, direção e velocidade, e gera **eventos comportamentais** (seção 6.12).
 4. O motor de risco agrupa eventos relacionados em um **incidente**, calcula a nota de 0 a 100 e guarda a explicação.
 5. `engine` cria o pedido de evidência na tabela `clips` e o `recorder` monta o MP4 com pré e pós-gravação, a foto e a miniatura.
 6. `notifier` grava a notificação em uma fila no PostgreSQL e entrega por Telegram e WhatsApp.
@@ -163,7 +163,10 @@ O `vision` carrega modelos ONNX descritos por um manifesto (família, tamanho, c
 O modelo não fica no repositório. Ele é convertido e conferido durante a instalação, e a soma do arquivo é verificada a cada início. Detalhes, precisão medida e troca de modelo: [models/README.md](../models/README.md).
 
 ### 6.7 Reconhecimento de ações tem estado de validação
-Escalar um muro ou mexer em uma fechadura não é visível para um detector de objetos. Esses eventos vêm de um módulo próprio, com estado `experimental` até haver validação com vídeos da instalação. Um evento experimental nunca gera incidente crítico sozinho e aparece identificado na tela.
+Escalar um muro ou mexer em uma fechadura não é visível para um detector de objetos. Esses eventos têm o estado `experimental` até haver validação com vídeos reais. Um evento experimental nunca chega a "confirmado" nem gera incidente crítico sozinho, e aparece identificado na tela.
+
+- **Escalada** (`behavior/climb.py`): usa a medida do chão que a câmera aprendeu. Quem anda para longe sobe na imagem e diminui. Quem escala sobe na imagem e continua do mesmo tamanho, e a diferença diz a quantos metros do chão a pessoa está. Precisa ter visto a pessoa no chão e no alto com poucos segundos entre um e outro.
+- **Manipulação de porta ou fechadura**: ainda não existe. Precisa de um modelo que acompanhe as mãos.
 
 ### 6.8 Descoberta ONVIF na rede do host
 A busca ONVIF usa multicast, que não atravessa a rede interna do Docker. Somente o serviço `discovery` usa a rede do host. Ele não abre porta nenhuma: atende a `api` por um arquivo de socket em um volume compartilhado, e não recebe a senha do banco nem a chave mestra. Há também busca por faixa de IP, que funciona em redes separadas (VLAN).
@@ -192,6 +195,19 @@ Os percentuais podem ser mudados no painel. Vídeos salvos nunca são apagados p
 
 **Animais** só contam depois de sair do lugar mais do que o próprio tamanho, porque sacos e pedras na grama são confundidos com eles.
 
+### 6.12 Como o comportamento é medido
+O `engine` não vê imagem. Ele recebe posições e aplica regras geométricas e de tempo, que podem ser conferidas e explicadas.
+
+1. **Os pés mandam.** A posição de alguém é o meio da base da caixa. Com as pernas escondidas, ela é calculada pela altura que a pessoa tinha.
+2. **A câmera aprende a medida do chão** com as pessoas que passam, e passa a converter a imagem em metros. Até lá, as distâncias são medidas em alturas de corpo, com limites mais folgados.
+3. **Fato, constatação e acontecimento.** Uma regra faz uma constatação a cada mensagem. Ela só vira acontecimento depois de se manter, e termina 3 segundos depois de deixar de valer. Uma nova só começa após 60 segundos, para um caso não virar uma lista.
+4. **Três estágios.** *Detecção*: algo foi visto. *Suspeita*: um comportamento foi medido. *Confirmado*: o fato se manteve por tempo suficiente.
+5. **A explicação nasce com os números.** O banco guarda as medidas (`details`) e o texto é montado na leitura. Assim o texto pode melhorar sem reescrever o histórico.
+6. **Cada acontecimento tem todo o seu antes e depois no vídeo.** Dois seguidos dividem o mesmo vídeo se ele cobre as margens dos dois e não cresce mais do que 60 segundos.
+7. **Processar de novo não duplica.** O identificador é calculado a partir da câmera, da regra, da passagem e da ordem. Depois de uma queda, o serviço relê o que faltou e grava por cima.
+
+Passagens repetidas usam as cores da roupa (28 números por pessoa, sem rosto), comparadas com quem passou pela mesma câmera nos últimos minutos. O painel diz que pode não ser a mesma pessoa.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |
@@ -199,7 +215,7 @@ Os percentuais podem ser mudados no painel. Vídeos salvos nunca são apagados p
 | Acesso | `users`, `sessions`, `audit_logs` |
 | Configuração | `settings`, `environments`, `devices`, `cameras`, `zones`, `privacy_masks` |
 | Percepção | `tracks` (quem passou, com trajeto), `track_hours` (contagem por hora, sem imagens) |
-| Decisão | `behavior_events`, `incidents`, `risk_history`, `risk_rules` |
+| Decisão | `behavior_events`, `zone_visits` (quem esteve em cada zona), `incidents`, `risk_history`, `risk_rules` |
 | Evidência | `recordings`, `recording_locks`, `clips`, `storage_purges` |
 | Comunicação | `notification_rules`, `notifications`, `integrations` |
 | Operação | `system_logs`, `camera_status_history` |
@@ -212,10 +228,11 @@ Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre 
 |---|---|---|
 | `sg:events` | pub/sub | Avisos para o painel: `{type, ts, data}` |
 | `sg:cameras` | hash | Situação de cada câmera, renovada pelo serviço `cameras`. Sem renovação por 60 s vira "sem informação" |
-| `sg:tracks` | stream | Uma mensagem por imagem analisada com alguém em cena: câmera, horário da imagem e, para cada objeto, número, tipo, certeza, posição, velocidade e tempo parado |
+| `sg:tracks` | stream | Uma mensagem por imagem analisada com alguém em cena: câmera, horário da imagem, medida do chão e, para cada objeto, número, tipo, certeza, posição, velocidade e tempo parado. As cores da roupa vão em um campo à parte. Guarda no máximo duas horas |
 | `sg:vision` | hash | Situação da análise de cada câmera, com a mesma regra de validade |
 | `sg:vision:engine` | chave com validade | Modelo, equipamento, capacidade em uso e situação do Frigate |
 | `sg:vision:ground` | hash | O que cada câmera aprendeu sobre o tamanho das pessoas |
+| `sg:engine:state` | hash com validade | Até onde o `engine` leu e o que ele lembra de quem está em cena. Vence em duas horas |
 | `sg:recorder` | hash | Situação da gravação de cada câmera, com a mesma regra de validade |
 | `sg:storage` | chave com validade | Ocupação do disco e motivo do aviso |
 | `sg:heartbeat:<serviço>` | chave com validade | Sinal de vida de cada processo |
@@ -241,6 +258,7 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 | Câmera desconecta | go2rtc e recorder tentam de novo com espera progressiva. O monitor registra e avisa |
 | `recorder` cai | Reinicia sozinho e recupera o arquivo que estava aberto. Perda medida: até 3 s |
 | `vision` cai | Gravação contínua segue. O contêiner reinicia sozinho, e quem estava em cena é encerrado no último horário visto |
+| `engine` cai | As posições esperam no Redis por até duas horas. Na volta, ele continua de onde parou, sem perder nem repetir |
 | Frigate cai | As câmeras dele ficam sem análise, com aviso. As outras não são afetadas |
 | Redis reinicia | Processos reconectam. Avisos em trânsito podem se perder, incidentes gravados não |
 | PostgreSQL reinicia | Gravação segue em disco, sem perda. O índice é atualizado na volta e conferido com os arquivos uma vez por dia |
@@ -253,14 +271,17 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 - Rastros usam número temporário, sem vínculo com a identidade da pessoa. Quem sai e volta recebe outro.
 - As fotos e os trajetos de quem passou vencem em 30 dias, ou no prazo escolhido. A contagem por hora não tem imagem nem trajeto e fica por cerca de 2 anos.
 - Não há reconhecimento facial.
+- As cores da roupa, usadas para notar passagens repetidas, ficam só na memória e no Redis, por no máximo duas horas. Não vão para o banco, para o painel nem para os registros.
+- Os acontecimentos vencem em 180 dias, ou no prazo escolhido. O registro de quem esteve em cada zona vence junto com as passagens.
 - Retenção configurável por câmera, com exclusão automática.
 - Máscara de áreas privadas, controle de acesso por perfil e registro de quem viu ou exportou gravações.
 - A detecção visual de fogo, fumaça e água **não substitui** detectores certificados.
 
 ## 12. Estrutura de pastas
 
-A estrutura segue a especificação, com três pastas a mais em `backend/`:
+A estrutura segue a especificação, com quatro pastas a mais em `backend/`:
 
 - `core/`: configuração, logs, criptografia e barramento, usados por todos os módulos.
 - `system/`: métricas do servidor e saúde dos serviços.
 - `workers/`: ponto de entrada de cada processo.
+- `zones/`: tipos de zona, geometria e horários, usados pelo `vision` (zona ignorada), pelo `engine` e pela API.

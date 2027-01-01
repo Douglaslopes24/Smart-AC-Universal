@@ -7,6 +7,7 @@ simples, para que o serviço continue de onde estava depois de uma parada.
 from dataclasses import dataclass, field
 from statistics import median
 
+from backend.behavior.climb import Climb
 from backend.behavior.ledger import Ledger, Who
 from backend.behavior.measure import Measure, Spot
 from backend.behavior.policy import ZonePlan
@@ -113,6 +114,7 @@ class Subject:
     came_by: str | None = None
     # Cores da roupa, quando foi bem visto. Ver ``likeness``.
     look: str | None = None
+    climb: Climb = field(default_factory=Climb)
     ledger: Ledger = field(default_factory=Ledger)
 
     @classmethod
@@ -156,6 +158,9 @@ class Subject:
             self.anchor = self.spot
             self.moved = True
         self._walk(measure)
+        # Com as pernas escondidas, o lugar dos pés é um cálculo, e não uma medida.
+        if self.group == "person" and "foot" not in track:
+            self.climb.step(self.spot, measure)
         return before
 
     def sprint(self, limit: float) -> tuple[float, Spot]:

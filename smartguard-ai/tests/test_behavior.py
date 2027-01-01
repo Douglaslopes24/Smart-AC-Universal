@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 from backend.behavior.policy import HourProfile
 from backend.behavior.scene import Memory
 from backend.zones.schedule import Schedule
+from tests.test_climbing import over_the_wall
 from tests.walkers import START, Stage, Walker, area, square, walk
 
 GARDEN = square("protected", 0, 12, level="suspect", name="Jardim")
@@ -161,6 +162,8 @@ PLAYS = [
          people=[*passes(RED, RED, RED), *passes(RED, RED, RED, after=1)]),
     play("passa três vezes sem sair de vista", SIDEWALK, expected=["repeated"],
          people=[walk((-7, 12), (7, 12), 10, (-7, 12), 10, (7, 12))]),
+    # Mais casos em test_climbing.
+    play("sobe no muro e some do outro lado", people=[over_the_wall()], expected=["climbing"]),
     play("passagens repetidas desligadas", SIDEWALK, people=passes(RED, RED, RED), off=frozenset({"repeated"})),
     play("circula pelas áreas", *AREAS, people=[walk((-7, 12), (7, 12), (-7, 12))], expected=["roaming"]),
     play("só atravessa as áreas", *AREAS, people=[walk((-7, 12), (7, 12))]),
@@ -185,7 +188,9 @@ def test_before_the_camera_learns_the_ground_the_answers_are_the_same(play):
     stage = play.stage()
     fresh = Stage(learned=False)
     stage.ground = fresh.ground
-    assert sorted(stage.play(*play.people).rules) == sorted(play.expected)
+    # A escalada é a única que só existe com a medida do chão.
+    expected = sorted(rule for rule in play.expected if rule != "climbing")
+    assert sorted(stage.play(*play.people).rules) == expected
 
 
 MEMORY: TypeAdapter[Memory] = TypeAdapter(Memory)
@@ -272,6 +277,15 @@ def test_a_long_event_is_saved_while_it_lasts():
     updates = [state.seen for state, change in zip(log.states, log.changes, strict=True) if change.news == "update"]
     assert len(updates) == 6
     assert all(later - earlier == pytest.approx(15, abs=0.5) for earlier, later in pairwise(updates))
+
+
+def test_the_turns_told_are_the_ones_measured():
+    """Quem continua no vai e vem soma voltas e tempo juntos: 6 voltas não cabem no tempo das 4 primeiras."""
+    log = Stage().play(walk(*[(-3, 12), (3, 12)] * 5))
+    first, last = log.states[0].details, log.states[-1].details
+    each = 6 / 1.3
+    assert first["turns"] == 4 and first["seconds"] == pytest.approx(3 * each, abs=2)
+    assert last["turns"] > 6 and last["seconds"] == pytest.approx((last["turns"] - 1) * each, abs=3)
 
 
 def test_someone_lost_for_a_moment_is_still_the_same():

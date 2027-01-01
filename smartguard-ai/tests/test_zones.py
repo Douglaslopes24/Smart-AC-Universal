@@ -1,12 +1,15 @@
 """Zonas: contas com as formas, horários, cadastro pelo painel e permissões."""
 
+import json
 import math
 import random
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from backend.api.routers.zones import ZoneIn
 from backend.zones.geometry import area, crossed, foot, inside, length, nearest, tangled
 from backend.zones.ignored import Area, Ignored
 from backend.zones.schedule import Schedule, covered
@@ -18,7 +21,30 @@ SQUARE = ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8))
 HORSESHOE = ((0.1, 0.1), (0.3, 0.1), (0.3, 0.7), (0.7, 0.7), (0.7, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
 
 
+# As mesmas formas que o editor do painel julga nos testes dele.
+SHARED = json.loads(Path(__file__).parents[1].joinpath("frontend/src/tests/formas.json").read_text())
+
+
 # ---------------------------------------------------------------- formas
+
+
+@pytest.mark.parametrize("case", SHARED["formas"], ids=lambda case: case["nome"])
+def test_the_server_and_the_editor_judge_alike(case):
+    """O painel avisa enquanto a pessoa desenha. Uma regra diferente aqui recusaria o que ele disse estar certo."""
+    reason = None
+    try:
+        ZoneIn(name="Teste", kind=case["tipo"], points=case["pontos"])
+    except ValidationError as error:
+        (found,) = error.errors()
+        reason = str(found["ctx"]["error"])
+    assert reason == case["erro"]
+
+
+@pytest.mark.parametrize("case", SHARED["lados"], ids=lambda case: case["nome"])
+def test_the_letters_on_the_line_match_what_is_counted(case):
+    line = [tuple(point) for point in case["pontos"]]
+    assert crossed(tuple(case["A"]), tuple(case["B"]), line) == 1
+    assert crossed(tuple(case["B"]), tuple(case["A"]), line) == -1
 
 
 @pytest.mark.parametrize(

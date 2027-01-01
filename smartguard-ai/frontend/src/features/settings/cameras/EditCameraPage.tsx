@@ -8,6 +8,7 @@ import { CAMERAS_KEY, useCameras } from '@/lib/cameras'
 import type { Camera, CameraSource, StreamKind, StreamTest } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
 import { CameraStatusLabel, SimulationBadge } from '../../cameras/camera-status'
+import { BehaviorPanel } from './BehaviorPanel'
 import { DetectionPanel } from './DetectionPanel'
 import { RecordingPanel } from './RecordingPanel'
 import { emptySource, EnvironmentSelect, SourceFields, TestResult, type SourceValues } from './source-form'
@@ -195,6 +196,7 @@ export function EditCameraPage() {
         <Connection camera={camera} />
         <RecordingPanel camera={camera} />
         <DetectionPanel camera={camera} />
+        <BehaviorPanel camera={camera} />
         <div className="flex justify-end">
           <Button icon={Trash2} variant="ghost" className="text-critical hover:text-critical" onClick={() => void remove()}>
             Excluir câmera

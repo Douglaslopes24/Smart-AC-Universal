@@ -75,6 +75,16 @@
   --font-sans: 'Archivo Variable', system-ui, 'Segoe UI', sans-serif;
   --radius-card: 12px;
   --radius-field: 8px;
+  --animate-notice: notice 2s ease-out;
+}
+@keyframes notice {
+  from {
+    background: var(--lens-wash);
+  }
+}
+/* Com a faixa de avisos do celular à vista, sobra o mesmo espaço no fim da página: nada fica preso embaixo dela. */
+:root:has([data-strip]) {
+  --strip: 3.25rem;
 }
 
 @layer base {

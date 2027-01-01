@@ -27,7 +27,9 @@ interface Moment {
 }
 
 const mix = (a: number, b: number, part: number) => a + (b - a) * part
-const foot = ({ box: [x, y, w, h] }: SeenTrack): [number, number] => [x + w / 2, y + h]
+/** Altura dos pés: a base da caixa, ou um pouco abaixo quando as pernas estão escondidas. */
+const ground = ({ box, foot }: SeenTrack): number => foot ?? box[1] + box[3]
+const step = (track: SeenTrack): [number, number] => [track.box[0] + track.box[2] / 2, ground(track)]
 
 export class TrackHistory {
   private moments: Moment[] = []
@@ -60,11 +62,11 @@ export class TrackHistory {
       }
       const after = next?.tracks.get(track.id)
       const box = after ? (track.box.map((value, side) => mix(value, after.box[side]!, part)) as SeenTrack['box']) : track.box
-      const current = { ...track, box }
+      const current = { ...track, box, foot: after ? mix(ground(track), ground(after), part) : ground(track) }
       const trail = past
         .filter((moment) => moment.stamp > time - TRAIL_MS)
-        .flatMap((moment) => (moment.tracks.has(track.id) ? [foot(moment.tracks.get(track.id)!)] : []))
-      return [{ ...current, trail: [...trail, foot(current)] }]
+        .flatMap((moment) => (moment.tracks.has(track.id) ? [step(moment.tracks.get(track.id)!)] : []))
+      return [{ ...current, trail: [...trail, step(current)] }]
     })
   }
 

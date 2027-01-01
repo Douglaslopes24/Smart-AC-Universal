@@ -46,6 +46,17 @@ class Measure:
             return math.dist(first, second)
         return self.bodies(a, b) * KINDS[kind].height
 
+    def above(self, spot: Spot, size: float) -> float | None:
+        """Metros acima do chão de alguém com ``size`` vezes a altura comum. Vazio quando não dá para medir."""
+        if spot.y > 0.99 or spot.y - spot.height < 0.01:
+            return None
+        return self.plane.above(spot.y, spot.height, size)
+
+    @property
+    def reliable_height(self) -> float:
+        """A partir de quantos metros acima do chão não é erro da caixa. Quanto mais alta a câmera, mais."""
+        return max(0.9, 0.25 / self.plane.slope) if self.plane.ready else math.inf
+
     def direction(self, a: Spot, b: Spot) -> float:
         """Para onde foi na imagem, em graus: 0 é a direita e 90 é para baixo."""
         return math.degrees(math.atan2(b.y - a.y, (b.x - a.x) * self.aspect)) % 360

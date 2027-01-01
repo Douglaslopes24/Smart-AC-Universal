@@ -315,6 +315,8 @@ export interface Clip extends ClipMark {
   protected: boolean
   expires_at: string | null
   error: string | null
+  /** ``gaps``: o que foi pedido e não tinha gravação. Não ocupa tempo no vídeo. */
+  details: { gaps?: { from: string; to: string }[] }
   created_at: string
 }
 
@@ -380,6 +382,8 @@ export interface SeenTrack {
   since: number
   speed: number
   still: number
+  /** Altura dos pés na imagem, só quando um carro ou muro baixo esconde as pernas. */
+  foot?: number
 }
 
 export interface TrackFrame {
@@ -412,6 +416,8 @@ export interface Passage extends Period {
 
 export interface PassageDetail extends Passage {
   path: [number, number, number, number, number][]
+  zones: ZoneCrossing[]
+  events: BehaviorEvent[]
 }
 
 export interface PassageMark extends Period {
@@ -452,4 +458,147 @@ export interface CameraDetection {
   sensitivity: 'low' | 'normal' | 'high'
   detail: 'light' | 'normal' | 'high'
   fps: number
+}
+
+// ---------------------------------------------------------------- zonas e comportamento
+
+export type Level = 'info' | 'attention' | 'suspect' | 'critical'
+export type ZoneKind = 'protected' | 'watch' | 'ignore' | 'access' | 'line' | 'dwell' | 'entry' | 'exit'
+/** De 0 a 1, a partir do canto superior esquerdo da imagem. */
+export type Point = [number, number]
+/** Lado permitido de uma linha. A fica à esquerda de quem a percorre do primeiro ao último ponto. */
+export type Side = 'ab' | 'ba'
+
+/** Uma faixa de horário. 0 é segunda-feira. Terminando antes de começar, ela passa da meia-noite. */
+export interface Schedule {
+  days: number[]
+  start: string
+  end: string
+}
+
+export interface ZoneDraft {
+  name: string
+  kind: ZoneKind
+  points: Point[]
+  enabled: boolean
+  objects: ObjectGroup[]
+  max_seconds: number | null
+  side: Side | null
+  /** Graus na imagem: 0 é a direita e 90 é em direção à câmera. */
+  heading: number | null
+  schedules: Schedule[]
+  sensitivity: 'low' | 'normal' | 'high'
+  level: Level
+  notify: boolean
+}
+
+export interface Zone extends ZoneDraft {
+  id: string
+  camera_id: string
+}
+
+export interface ZoneCrossing {
+  zone_id: string
+  name: string
+  kind: ZoneKind
+  entered_at: string
+  left_at: string
+  side: Side | null
+}
+
+export interface ZoneTotal {
+  zone_id: string
+  camera_id: string
+  visits: number
+  ab: number
+  ba: number
+  /** Segundos. */
+  average: number
+  longest: number
+}
+
+/** Detecção: algo foi visto. Suspeita: um comportamento foi medido. Confirmado: o fato se manteve o bastante. */
+export type Stage = 'detection' | 'suspicion' | 'confirmed'
+
+export interface BehaviorEvent {
+  id: string
+  camera_id: string | null
+  camera_name: string
+  is_simulation: boolean
+  zone_id: string | null
+  zone_name: string | null
+  zone_kind: ZoneKind | null
+  rule: string
+  stage: Stage
+  level: Level
+  experimental: boolean
+  notify: boolean
+  kind: string
+  track_id: string
+  started_at: string
+  occurred_at: string
+  ended_at: string
+  active: boolean
+  confirmed_at: string | null
+  box: [number, number, number, number] | null
+  details: Record<string, unknown> & { passes?: [string, number][] }
+  clip_id: string | null
+  title: string
+  text: string
+}
+
+export interface BehaviorNews {
+  news: 'new' | 'stage' | 'end'
+  event: BehaviorEvent
+}
+
+export interface BehaviorRule {
+  key: string
+  label: string
+  description: string
+  experimental: boolean
+  /** Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles. */
+  by_camera: boolean
+}
+
+export interface BehaviorMark {
+  id: string
+  occurred_at: string
+  ended_at: string
+  level: Level
+  title: string
+  /** Vídeo do momento. Acontecimentos próximos dividem o mesmo. */
+  clip_id: string | null
+}
+
+export interface BehaviorToday {
+  since: string
+  total: number
+  levels: Record<Level, number>
+  rules: Record<string, number>
+  cameras: Record<string, number>
+}
+
+export interface BehaviorSettings {
+  standing_seconds: number
+  pacing_turns: number
+  approaches: number
+  repeated: number
+  repeated_minutes: number
+  areas: number
+  /** Metros por segundo. */
+  running_speed: number
+  clip_level: Level
+  history_days: number
+}
+
+/** Ajustes de uma câmera. ``null`` segue o padrão do sistema. */
+export interface CameraBehavior {
+  enabled: boolean
+  schedules: Schedule[]
+  off: string[]
+  standing_seconds: number | null
+  pacing_turns: number | null
+  level: Level
+  notify: boolean
 }

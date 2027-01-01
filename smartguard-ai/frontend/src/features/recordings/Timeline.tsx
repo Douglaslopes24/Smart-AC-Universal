@@ -2,9 +2,10 @@ import { ChevronLeft, ChevronRight, Lock, SkipBack, SkipForward } from 'lucide-r
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useWidth } from '@/components/charts'
 import { IconButton } from '@/components/ui'
+import { levels, LEVELS } from '@/lib/behavior'
 import { cx } from '@/lib/cx'
 import { timeOfDay, timeWithSeconds } from '@/lib/format'
-import type { PassageMark, Period, RecordingTimeline } from '@/lib/types'
+import type { BehaviorMark, Level, PassageMark, Period, RecordingTimeline } from '@/lib/types'
 import { dayBounds } from '@/lib/zoned'
 
 const MINUTE = 60_000
@@ -48,6 +49,21 @@ export function joinMarks(marks: Interval[], gap: number): Interval[] {
   return joined
 }
 
+/** Acontecimentos que ficariam um em cima do outro viram uma marca só, no mais grave deles. Recebe em ordem de horário. */
+export function joinEvents(events: Pick<BehaviorMark, 'occurred_at' | 'level'>[], gap: number): { at: number; level: Level }[] {
+  const joined: { at: number; level: Level }[] = []
+  let first = -Infinity
+  for (const { occurred_at, level } of events) {
+    const at = Date.parse(occurred_at)
+    const last = joined.at(-1)
+    if (!last || at - first >= gap) {
+      joined.push({ at, level })
+      first = at
+    } else if (LEVELS.indexOf(level) > LEVELS.indexOf(last.level)) Object.assign(last, { at, level })
+  }
+  return joined
+}
+
 /** O vídeo volta um pouco, para a pessoa aparecer entrando em cena. */
 const LEAD = 2000
 /** De onde tocar para ver cada pessoa. Quem passou enquanto nada era gravado fica de fora. */
@@ -69,6 +85,7 @@ export function Timeline({
   day,
   data,
   marks,
+  events = [],
   at,
   jumps,
   now,
@@ -79,6 +96,8 @@ export function Timeline({
   data: RecordingTimeline | undefined
   /** Quando a IA viu alguém ou algo. */
   marks?: PassageMark[]
+  /** O que o sistema percebeu no comportamento de alguém. */
+  events?: BehaviorMark[]
   at: number | null
   jumps: number
   now: number
@@ -178,6 +197,8 @@ export function Timeline({
   const gap = (2 * length) / Math.max(1, width)
   const stops = startsOf(people, spans)
   const [before, after] = [jumpTarget(stops, inDay ? at : null, -1), jumpTarget(stops, inDay ? at : null, 1)]
+  const shown = new Set(events.map((event) => event.level))
+  const moments = data?.clips.filter((clip) => clip.kind === 'moment') ?? []
 
   return (
     <div>
@@ -203,22 +224,27 @@ export function Timeline({
           const box = place(...epoch(lock))
           return (
             box && (
-              <div key={lock.id} className="absolute top-3 h-9 min-w-0.5 overflow-hidden border-t-[5px] border-attention" style={box}>
+              <div key={lock.id} className="absolute top-3 h-9 min-w-0.5 overflow-hidden border-t-[5px] border-ok" style={box}>
                 <Lock aria-hidden className="mt-0.5 ml-0.5 size-3.5 text-white" />
               </div>
             )
           )
         })}
-        {data?.clips
-          .filter((clip) => clip.kind !== 'export')
-          .map((clip) => {
-            const time = Date.parse(clip.occurred_at)
-            return time < from || time > to ? null : (
-              <div key={clip.id} className="absolute top-0 h-12 w-0.5 -translate-x-1/2 bg-suspect" style={{ left: percent(time) }}>
-                <span className="absolute -top-0 left-1/2 size-2 -translate-x-1/2 rounded-full bg-suspect" />
-              </div>
-            )
-          })}
+        {moments.map((clip) => {
+          const time = Date.parse(clip.occurred_at)
+          return time < from || time > to ? null : (
+            <div key={clip.id} data-moment className="absolute top-0 h-12 w-0.5 -translate-x-1/2 bg-ink" style={{ left: percent(time) }}>
+              <span className="absolute top-0 left-1/2 size-2 -translate-x-1/2 bg-ink" />
+            </div>
+          )
+        })}
+        {joinEvents(events, 4 * gap).map(({ at: time, level }) =>
+          time < from || time > to ? null : (
+            <div key={time} data-event={level} className={cx('absolute top-0 h-12 w-0.5 -translate-x-1/2', levels[level].fill)} style={{ left: percent(time) }}>
+              <span className={cx('absolute top-0 left-1/2 size-2.5 -translate-x-1/2 rounded-full', levels[level].fill)} />
+            </div>
+          ),
+        )}
         {lanes &&
           [
             { key: 'person', list: people, look: 'top-[3.2rem] bg-ink' },
@@ -263,11 +289,18 @@ export function Timeline({
             <span aria-hidden className="h-3 w-4 rounded-[2px] bg-[var(--series-1)] opacity-70" /> Gravado
           </li>
           <li className="flex items-center gap-1.5">
-            <span aria-hidden className="h-3 w-4 rounded-[2px] border-t-4 border-attention bg-[var(--series-1)]/70" /> Protegido
+            <span aria-hidden className="h-3 w-4 rounded-[2px] border-t-4 border-ok bg-[var(--series-1)]/70" /> Protegido
           </li>
-          <li className="flex items-center gap-1.5">
-            <span aria-hidden className="size-2.5 rounded-full bg-suspect" /> Acontecimento
-          </li>
+          {moments.length > 0 && (
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden className="size-2 bg-ink" /> Momento salvo
+            </li>
+          )}
+          {LEVELS.filter((level) => shown.has(level)).map((level) => (
+            <li key={level} className="flex items-center gap-1.5">
+              <span aria-hidden className={cx('size-2.5 rounded-full', levels[level].fill)} /> {levels[level].label}
+            </li>
+          ))}
           {people.length > 0 && (
             <li className="flex items-center gap-1.5">
               <span aria-hidden className="h-1.5 w-4 rounded-[1px] bg-ink" /> Pessoas

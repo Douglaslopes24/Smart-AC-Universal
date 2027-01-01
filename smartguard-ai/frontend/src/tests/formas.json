@@ -1,0 +1,24 @@
+{
+  "sobre": "Formas que o editor e o servidor precisam julgar do mesmo jeito. Lidas por zones.test.tsx e por tests/test_zones.py.",
+  "formas": [
+    { "nome": "quadrado", "tipo": "protected", "pontos": [[0.2, 0.2], [0.6, 0.2], [0.6, 0.6], [0.2, 0.6]], "erro": null },
+    { "nome": "área em L", "tipo": "watch", "pontos": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.3, 0.3], [0.3, 0.7], [0.1, 0.7]], "erro": null },
+    { "nome": "lados cruzados em gravata", "tipo": "access", "pontos": [[0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]], "erro": "Os lados da área se cruzam. Mova um dos pontos." },
+    { "nome": "estrela de cinco pontas", "tipo": "dwell", "pontos": [[0.5, 0.1], [0.7, 0.8], [0.1, 0.35], [0.9, 0.35], [0.3, 0.8]], "erro": "Os lados da área se cruzam. Mova um dos pontos." },
+    { "nome": "dois pontos não fazem uma área", "tipo": "exit", "pontos": [[0.2, 0.2], [0.8, 0.8]], "erro": "Marque pelo menos três pontos." },
+    { "nome": "três toques no mesmo lugar", "tipo": "entry", "pontos": [[0.5, 0.5], [0.51, 0.5], [0.5, 0.51]], "erro": "A área ficou pequena demais." },
+    { "nome": "área sem largura", "tipo": "watch", "pontos": [[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]], "erro": "A área ficou pequena demais." },
+    { "nome": "triângulo pequeno, mas de verdade", "tipo": "ignore", "pontos": [[0.5, 0.5], [0.54, 0.5], [0.5, 0.54]], "erro": null },
+    { "nome": "muro em linha reta", "tipo": "line", "pontos": [[0.1, 0.5], [0.9, 0.5]], "erro": null },
+    { "nome": "cerca que se cruza é uma linha válida", "tipo": "line", "pontos": [[0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]], "erro": null },
+    { "nome": "linha de um ponto", "tipo": "line", "pontos": [[0.1, 0.5]], "erro": "Marque pelo menos dois pontos." },
+    { "nome": "linha do tamanho de um toque", "tipo": "line", "pontos": [[0.5, 0.5], [0.51, 0.5]], "erro": "A linha ficou curta demais." }
+  ],
+  "lados": [
+    { "nome": "da esquerda para a direita, A fica em cima", "pontos": [[0.1, 0.5], [0.9, 0.5]], "A": [0.5, 0.3], "B": [0.5, 0.7] },
+    { "nome": "da direita para a esquerda, A fica embaixo", "pontos": [[0.9, 0.5], [0.1, 0.5]], "A": [0.5, 0.7], "B": [0.5, 0.3] },
+    { "nome": "de cima para baixo, A fica à direita", "pontos": [[0.5, 0.1], [0.5, 0.9]], "A": [0.7, 0.5], "B": [0.3, 0.5] },
+    { "nome": "inclinada", "pontos": [[0.2, 0.8], [0.8, 0.2]], "A": [0.3, 0.3], "B": [0.7, 0.7] },
+    { "nome": "com uma dobra", "pontos": [[0.1, 0.6], [0.5, 0.4], [0.9, 0.6]], "A": [0.6, 0.2], "B": [0.6, 0.8] }
+  ]
+}

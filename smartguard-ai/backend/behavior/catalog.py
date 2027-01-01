@@ -52,5 +52,12 @@ BEHAVIORS: dict[str, Behavior] = {
         Behavior(
             "unusual", "Movimento fora do comum", "Alguém apareceu em um horário em que quase nunca há ninguém."
         ),
+        Behavior(
+            "climbing",
+            "Possível escalada",
+            "Alguém subiu ou desceu cerca de um metro ou mais no mesmo lugar, como quem passa por cima de um muro.",
+            level="suspect",
+            experimental=True,
+        ),
     )
 }

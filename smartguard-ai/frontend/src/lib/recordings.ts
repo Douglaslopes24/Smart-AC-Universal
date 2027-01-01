@@ -85,6 +85,16 @@ export function useClips(filters: { camera_id?: string; kind?: string; protected
 export const clipFile = (id: string, file: 'video.mp4' | 'photo.jpg' | 'thumb.jpg', download = false) =>
   `/api/v1/clips/${id}/${file}${download ? '?download=true' : ''}`
 
+/** Segundos do vídeo até um instante. */
+export function clipPosition({ started_at, details }: Pick<Clip, 'started_at' | 'details'>, at: string) {
+  const [start, end] = [Date.parse(started_at), Date.parse(at)]
+  const missing = (details.gaps ?? []).reduce(
+    (sum, gap) => sum + Math.max(0, Math.min(end, Date.parse(gap.to)) - Math.max(start, Date.parse(gap.from))),
+    0,
+  )
+  return Math.max(0, end - start - missing) / 1000
+}
+
 /** Endereço da página de gravações, aberta na câmera e no instante pedidos. */
 export const replayLink = (cameraId: string, at?: string | number) =>
   `/gravacoes?camera=${cameraId}${at === undefined ? '' : `&em=${encodeURIComponent(new Date(at).toISOString())}`}`

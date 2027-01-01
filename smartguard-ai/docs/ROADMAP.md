@@ -20,7 +20,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | 2 | Câmeras, RTSP, ONVIF e visualização | **Concluída com vídeo simulado** |
 | 3 | Gravação contínua e de eventos | **Concluída com vídeo simulado** |
 | 4 | Detecção e rastreamento | **Concluída com vídeo real de vigilância, sem placa de vídeo** |
-| 5 | Zonas inteligentes e comportamento | Pendente |
+| 5 | Zonas inteligentes e comportamento | **Concluída, menos a manipulação de portas e fechaduras** |
 | 6 | Fogo, fumaça e água | Pendente |
 | 7 | Motor de risco e incidentes | Pendente |
 | 8 | Telegram e WhatsApp | Pendente |
@@ -145,3 +145,41 @@ Testes: 351 no backend (9 deles com o modelo real), 63 no painel, 24 de ponta a 
 - **Velocidade e distância são estimativas.** Dependem de a câmera ver pessoas inteiras por algum tempo.
 - **Animais** só aparecem depois que se movem. Um animal que nunca sai do lugar não é contado.
 - O desempenho foi medido em um servidor Xeon. Em um mini PC comum o número será outro: o painel mostra o real.
+
+## Fase 5: zonas inteligentes e comportamento
+
+Provas feitas de três jeitos: trajetos calculados para uma câmera imaginária de altura e inclinação conhecidas, 41 minutos de vídeo real de vigilância (MEVA e PETS 2009, com 220 pessoas rastreadas) e câmeras simuladas com o sistema inteiro ligado. **Falta validar com câmeras físicas** e com situações encenadas no local.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Editor visual de zonas e linhas | Testado | Navegador real: mouse, toque e teclado, em computador, tablet e celular |
+| Oito tipos de zona | Testado | Cada tipo com casos em que avisa e casos em que não pode avisar |
+| Horário, direção, sensibilidade, tempo, objetos, nível e aviso por zona | Testado | Inclui horário que passa da meia-noite |
+| Zonas guardadas no banco | Testado | Todos os serviços derrubados ao mesmo tempo: zonas e acontecimentos continuam |
+| Entrada em área restrita | Testado | Aviso em cerca de 2 s. Quem só pisa na borda não conta |
+| Cruzamento de perímetro | Testado | Vídeo real: 19 de 22 cruzamentos marcados à mão foram vistos |
+| Corrida em área restrita | Testado | Vídeo real: achou as 2 corridas que existem e nenhuma em quem andava. Acelerado 3 vezes: 16 de 20 pessoas |
+| Permanência em zona, diante de um acesso e parada longa | Testado | Vídeo real: paradas de 5 a 15 s, 8 de 8 vistas. De 1 a 7 minutos, 3 de 3 |
+| Vai e vem e aproximações repetidas | Testado | Trajetos calculados e vídeo real |
+| Passagens repetidas, com contagem e intervalo | Testado, com limite | Compara a roupa, sem reconhecer rosto. Números abaixo |
+| Circulação por várias áreas | Testado | Dentro da mesma câmera. Entre câmeras, na fase 7 |
+| Aproximação de veículo | Testado | Veículo que chega e para. Quem só passa não conta |
+| Movimento fora do comum | Testado | Compara com o histórico de pelo menos 14 dias. Testado com histórico criado para o teste |
+| Detecção, suspeita e confirmação separadas | Testado | O estágio aparece em cada acontecimento, com a medida que levou a ele |
+| Foto, vídeo e explicação em cada acontecimento | Testado | Câmera simulada: vídeo com 15 s antes e 45 s depois, aberto no instante certo |
+| Aviso na hora, em qualquer página do painel | Testado | Navegador real. Avisos iguais se juntam e não cobrem botões |
+| Quedas do serviço e do banco | Testado | Morto em 6 pontos diferentes do trabalho: nada perdido e nada repetido |
+| Possível escalada | Experimental | Percebe quem sobe ou desce no mesmo lugar. Nenhum alarme falso nos vídeos reais em que pôde medir (3 de 9). **Nunca foi testada com uma escalada de verdade** |
+| Manipulação de porta, portão ou fechadura | **Pendente** | Exige um modelo que acompanhe as mãos e vídeo para medir o acerto |
+
+Testes: 756 no backend (9 deles com o modelo real), 113 no painel, 30 de ponta a ponta no navegador e 13 cenários de queda. Queda de tudo ao mesmo tempo: 21 s.
+
+### Limites conhecidos
+
+- **O que conta é onde estão os pés.** Desenhe a zona no chão, e não sobre a parede ou a porta. Com as pernas escondidas, o sistema calcula onde os pés estariam.
+- **Ninguém sabe para onde a pessoa olha.** "Pessoa observando portão, janela ou porta" é medida como alguém parado diante dele.
+- **Passagens repetidas podem juntar pessoas diferentes.** Roupas parecidas confundem, e o painel avisa que pode não ser a mesma pessoa. Em simulações com pessoas reais, a terceira passagem foi notada em 61% dos casos em uma rua vazia e em 36% com oito estranhos passando junto. Em 40 minutos de vídeo movimentado, com 18 zonas, houve 2 avisos errados.
+- **Duas pessoas coladas podem ser vistas como uma.** Em um banco cheio, uma espera longa apareceu dividida em pedaços.
+- **Velocidade e distância são estimativas** e só ficam boas depois que a câmera viu algumas pessoas de corpo inteiro.
+- **Escalada** só é procurada em câmeras baixas ou pouco inclinadas, até cerca de 5 metros de altura, depois que elas aprendem o tamanho das pessoas. Desligue onde houver escada ou rampa que sobe em direção à câmera.
+- Objetos confundidos com pessoas pelo detector, como uma placa na calçada, também geram acontecimentos. Use uma zona ignorada.

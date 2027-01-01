@@ -1,62 +1,16 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Me } from '@/lib/types'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { fake, me, openPanel as open, tell, usePanelServer, type Handler } from './painel'
 
-const me: Me = {
-  user: {
-    id: 'u1', username: 'dono', full_name: 'Dona Lúcia', role: 'admin', is_active: true,
-    must_change_password: false, created_at: '2026-01-01T00:00:00Z', last_login_at: null,
-  },
-  permissions: ['system.view', 'audit.view', 'settings.manage', 'users.manage'],
-  csrf: 'token-de-teste',
-  site_name: 'Sítio Boa Vista',
-  timezone: 'America/Sao_Paulo',
-}
+usePanelServer()
 
-type Handler = (init?: RequestInit) => [number, unknown]
-let routes: Record<string, Handler>
-let sockets: FakeSocket[]
-
-class FakeSocket {
-  static readonly CLOSED = 3
-  readyState = 1
-  onopen?: () => void
-  onmessage?: (event: { data: string }) => void
-  onclose?: (event: { code: number }) => void
-  constructor(readonly url: string) {
-    sockets.push(this)
-    queueMicrotask(() => this.onopen?.())
-  }
-  close() {}
-}
-
-beforeEach(() => {
-  sockets = []
-  routes = {}
-  vi.resetModules()
-  history.replaceState(null, '', '/')
-  vi.stubGlobal('WebSocket', FakeSocket)
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const handler = routes[`${init?.method ?? 'GET'} ${url.split('?')[0]}`]
-      const [status, body] = handler ? handler(init) : [404, { error: { code: 'not_found', message: `Sem rota de teste: ${url}` } }]
-      return new Response(status === 204 ? null : JSON.stringify(body), { status })
-    }),
-  )
-})
-
-const open = async () => {
-  const { App } = await import('@/App')
-  render(<App />)
-}
 const denied: Handler = () => [401, { error: { code: 'unauthenticated', message: 'Entre para continuar.' } }]
 
 describe('entrada', () => {
   it('leva ao primeiro acesso quando não há usuários e volta à etapa do campo recusado', async () => {
-    routes['GET /api/v1/auth/me'] = denied
-    routes['GET /api/v1/setup/status'] = () => [200, { needs_setup: true }]
-    routes['POST /api/v1/setup'] = () => [403, { error: { code: 'wrong_setup_code', message: 'Código incorreto.', fields: { setup_code: 'Código incorreto.' } } }]
+    fake.routes['GET /api/v1/auth/me'] = denied
+    fake.routes['GET /api/v1/setup/status'] = () => [200, { needs_setup: true }]
+    fake.routes['POST /api/v1/setup'] = () => [403, { error: { code: 'wrong_setup_code', message: 'Código incorreto.', fields: { setup_code: 'Código incorreto.' } } }]
     await open()
     fireEvent.change(await screen.findByLabelText('Código de configuração'), { target: { value: 'AAAA' } })
     fireEvent.click(screen.getByText('Continuar'))
@@ -74,7 +28,7 @@ describe('entrada', () => {
     expect(screen.getByLabelText('Código de configuração')).toBeTruthy()
 
     // Com o código certo, a mesma tela dá lugar ao painel.
-    routes['POST /api/v1/setup'] = () => [201, me]
+    fake.routes['POST /api/v1/setup'] = () => [201, me]
     fireEvent.click(screen.getByText('Continuar'))
     fireEvent.click(screen.getByText('Continuar'))
     fireEvent.click(screen.getByText('Criar administrador'))
@@ -82,9 +36,9 @@ describe('entrada', () => {
   })
 
   it('mostra o erro de senha e envia a sessão por cookie, sem guardar nada no navegador', async () => {
-    routes['GET /api/v1/auth/me'] = denied
-    routes['GET /api/v1/setup/status'] = () => [200, { needs_setup: false }]
-    routes['POST /api/v1/auth/login'] = () => [401, { error: { code: 'wrong_credentials', message: 'Usuário ou senha incorretos.' } }]
+    fake.routes['GET /api/v1/auth/me'] = denied
+    fake.routes['GET /api/v1/setup/status'] = () => [200, { needs_setup: false }]
+    fake.routes['POST /api/v1/auth/login'] = () => [401, { error: { code: 'wrong_credentials', message: 'Usuário ou senha incorretos.' } }]
     await open()
     fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'dono' } })
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'errada' } })
@@ -105,9 +59,9 @@ describe('painel', () => {
     uptime_seconds: 7200,
   })
   beforeEach(() => {
-    routes['GET /api/v1/auth/me'] = () => [200, me]
-    routes['GET /api/v1/system/metrics/history'] = () => [200, []]
-    routes['GET /api/v1/system/overview'] = () => [
+    fake.routes['GET /api/v1/auth/me'] = () => [200, me]
+    fake.routes['GET /api/v1/system/metrics/history'] = () => [200, []]
+    fake.routes['GET /api/v1/system/overview'] = () => [
       200,
       {
         version: '0.1.0',
@@ -122,13 +76,13 @@ describe('painel', () => {
     expect(await screen.findByText('12%')).toBeTruthy()
     expect(screen.getByText('Não há')).toBeTruthy()
     expect(screen.getByText('1 fora do ar')).toBeTruthy()
-    await waitFor(() => expect(sockets).toHaveLength(1))
-    sockets[0]!.onmessage?.({ data: JSON.stringify({ type: 'system.metrics', data: metrics(73) }) })
+    await waitFor(() => expect(fake.sockets).toHaveLength(1))
+    tell('system.metrics', metrics(73))
     expect(await screen.findByText('73%')).toBeTruthy()
   })
 
   it('esconde do visualizador o que ele não pode usar', async () => {
-    routes['GET /api/v1/auth/me'] = () => [200, { ...me, permissions: ['live.view', 'incidents.view', 'system.view'] }]
+    fake.routes['GET /api/v1/auth/me'] = () => [200, { ...me, permissions: ['live.view', 'incidents.view', 'system.view'] }]
     await open()
     await screen.findByText('12%')
     expect(screen.queryByText('Configurações')).toBeNull()
@@ -137,7 +91,7 @@ describe('painel', () => {
 
   it('envia o código de proteção em toda alteração e volta à entrada quando a sessão expira', async () => {
     let sent: string | null = null
-    routes['POST /api/v1/auth/logout'] = (init) => {
+    fake.routes['POST /api/v1/auth/logout'] = (init) => {
       sent = new Headers(init?.headers).get('X-CSRF-Token')
       return [204, null]
     }

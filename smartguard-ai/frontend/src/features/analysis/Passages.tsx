@@ -2,15 +2,20 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Footprints, History } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { StillPhoto } from '@/components/still-photo'
 import { Button, Checkbox, Dialog, Empty, LoadError, Loading, Notice } from '@/components/ui'
+import { EventRows } from '@/features/behavior/RecentEvents'
+import { KindIcon } from '@/features/zones/KindIcon'
+import { ZoneLayer } from '@/features/zones/ZoneLayer'
 import { api } from '@/lib/api'
 import { useCameraNames, useCameras } from '@/lib/cameras'
 import { directionText, groupOf, kindName, kindOf, speedText } from '@/lib/detection'
 import { length, number, percent, shortDate, timeWithSeconds } from '@/lib/format'
 import { replayLink } from '@/lib/recordings'
 import { useCan } from '@/lib/session'
-import type { ObjectGroup, Passage, PassageDetail } from '@/lib/types'
+import type { ObjectGroup, Passage, PassageDetail, ZoneCrossing } from '@/lib/types'
 import { usePages } from '@/lib/use-pages'
+import { isLine, useZones, zoneKinds } from '@/lib/zones'
 
 const photoOf = ({ id }: Passage) => `/api/v1/tracks/${id}/photo.jpg`
 const secondsOf = (item: Passage) => (Date.parse(item.ended_at) - Date.parse(item.started_at)) / 1000
@@ -27,14 +32,7 @@ function Direction({ heading }: { heading: number }) {
 }
 
 function Photo({ item, className }: { item: Passage; className: string }) {
-  const { icon: Icon } = groupOf(kindOf(item.kind).group)
-  return item.photo ? (
-    <img src={photoOf(item)} alt="" loading="lazy" className={`${className} object-contain`} />
-  ) : (
-    <span className={`${className} grid place-items-center text-white/50`}>
-      <Icon aria-hidden className="size-10" strokeWidth={1.25} />
-    </span>
-  )
+  return <StillPhoto src={item.photo ? photoOf(item) : null} icon={groupOf(kindOf(item.kind).group).icon} whole className={className} />
 }
 
 function Card({ item, camera, onOpen }: { item: Passage; camera: string; onOpen: () => void }) {
@@ -42,7 +40,7 @@ function Card({ item, camera, onOpen }: { item: Passage; camera: string; onOpen:
   const time = timeWithSeconds(item.started_at)
   return (
     <article className="relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-panel focus-within:border-lens hover:border-faint">
-      <Photo item={item} className="aspect-[4/5] w-full bg-black" />
+      <Photo item={item} className="aspect-[4/5] w-full" />
       <div className="grid gap-0.5 p-2.5 text-sm">
         <h3 className="flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="text-[0.95rem] font-semibold">{name}</span>
@@ -65,42 +63,71 @@ function Card({ item, camera, onOpen }: { item: Passage; camera: string; onOpen:
   )
 }
 
-/** Por onde o objeto passou, sobre a imagem atual da câmera. */
-function Path({ item, camera }: { item: Passage; camera: string }) {
+/** Por onde o objeto passou, sobre a imagem atual da câmera, com o contorno das zonas que ele atravessou. */
+function Path({ item, camera }: { item: PassageDetail; camera: string }) {
   const tip = useId()
   const main = useCameras().data?.find(({ id }) => id === item.camera_id)?.streams.main
-  const { data } = useQuery({
-    queryKey: ['passage', item.id],
-    queryFn: () => api.get<PassageDetail>(`/tracks/${item.id}`),
-    staleTime: item.active ? 0 : Infinity,
-  })
-  if (!data || data.path.length < 2) return null
+  const zones = useZones(item.camera_id).data?.filter((zone) => item.zones.some(({ zone_id }) => zone_id === zone.id)) ?? []
+  if (item.path.length < 2) return null
   const ratio = main ? main.width / main.height : 16 / 9
-  const points = data.path.map(([, x, y, w, h]) => `${((x + w / 2) * 1000).toFixed(1)},${((y + h) * 1000).toFixed(1)}`)
+  const points = item.path.map(([, x, y, w, h]) => `${((x + w / 2) * 1000).toFixed(1)},${((y + h) * 1000).toFixed(1)}`)
   const [startX, startY] = points[0]!.split(',')
   return (
     <figure>
       {/* Mais baixa do que a tela, para a foto, os dados e o caminho caberem juntos. */}
       <div className="relative mx-auto overflow-hidden rounded-field bg-black" style={{ aspectRatio: ratio, width: `min(100%, ${(36 * ratio).toFixed(1)}dvh)` }}>
         <img src={`/api/v1/cameras/${item.camera_id}/snapshot.jpg?stream=sub`} alt={`Imagem atual de ${camera}`} className="absolute inset-0 size-full opacity-80" />
+        <ZoneLayer zones={zones} ratio={ratio} names={false} />
         <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden className="absolute inset-0 size-full">
           <defs>
             <marker id={tip} viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-              <path d="M0 0 10 5 0 10Z" fill="#8fb0ff" />
+              <path d="M0 0 10 5 0 10Z" fill="#fff" stroke="rgb(0 0 0 / 0.6)" strokeWidth={0.8} />
             </marker>
           </defs>
           <polyline points={points.join(' ')} fill="none" stroke="rgb(0 0 0 / 0.6)" strokeWidth={6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          <polyline points={points.join(' ')} fill="none" stroke="#8fb0ff" strokeWidth={3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" markerEnd={`url(#${tip})`} />
-          <line x1={startX} y1={startY} x2={startX} y2={startY} stroke="#fff" strokeWidth={10} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <polyline points={points.join(' ')} fill="none" stroke="#fff" strokeWidth={3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" markerEnd={`url(#${tip})`} />
+          <line x1={startX} y1={startY} x2={startX} y2={startY} stroke="#fff" strokeWidth={14} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <line x1={startX} y1={startY} x2={startX} y2={startY} stroke="#16191d" strokeWidth={7} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         </svg>
       </div>
-      <figcaption className="mt-1.5 text-sm text-soft">Caminho percorrido, desenhado sobre a imagem atual da câmera. O ponto branco é o começo.</figcaption>
+      <figcaption className="mt-1.5 text-sm text-soft">Caminho percorrido, desenhado sobre a imagem atual da câmera. O círculo é o começo e a seta, o fim.</figcaption>
     </figure>
+  )
+}
+
+/** Zonas em que o objeto esteve, na ordem, com o horário e quanto tempo ficou em cada uma. */
+function Crossed({ zones }: { zones: ZoneCrossing[] }) {
+  return (
+    <section>
+      <h3 className="font-semibold">Zonas por onde passou</h3>
+      <ul className="divide-y divide-line">
+        {zones.map(({ zone_id, name, kind, entered_at, left_at, side }) => (
+          <li key={zone_id + entered_at} className="flex items-center gap-3 py-2">
+            <KindIcon kind={kind} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate">{name}</p>
+              <p className="text-sm text-soft">{zoneKinds[kind].label}</p>
+            </div>
+            <p className="shrink-0 text-right tabular-nums">
+              <time dateTime={entered_at}>{timeWithSeconds(entered_at)}</time>
+              <span className="block text-sm text-soft">
+                {isLine(kind) ? (side === 'ab' ? 'De A para B' : 'De B para A') : `por ${length((Date.parse(left_at) - Date.parse(entered_at)) / 1000)}`}
+              </span>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
 function Details({ item, camera }: { item: Passage; camera: string }) {
   const can = useCan()
+  const { data } = useQuery({
+    queryKey: ['passage', item.id],
+    queryFn: () => api.get<PassageDetail>(`/tracks/${item.id}`),
+    staleTime: item.active ? 0 : Infinity,
+  })
   const still = item.still_ms / 1000
   const rows: [string, React.ReactNode][] = [
     ['Quando', `${shortDate(item.started_at)} ${timeWithSeconds(item.started_at)}`],
@@ -124,7 +151,14 @@ function Details({ item, camera }: { item: Passage; camera: string }) {
           ))}
         </dl>
       </div>
-      <Path item={item} camera={camera} />
+      {data && <Path item={data} camera={camera} />}
+      {data && data.zones.length > 0 && <Crossed zones={data.zones} />}
+      {data && data.events.length > 0 && (
+        <section>
+          <h3 className="mb-3 font-semibold">O que o sistema percebeu</h3>
+          <EventRows items={data.events} camera={false} />
+        </section>
+      )}
       {can('recordings.view') && (
         <div className="flex justify-end">
           <Link

@@ -16,7 +16,7 @@ from backend.zones.geometry import Point
 from backend.zones.schedule import Schedule, Schedules, stored
 
 # Comportamentos que podem ser desligados em uma câmera. Os outros só existem em zonas desenhadas para eles.
-CAMERA_RULES = ("standing", "pacing", "repeated", "roaming", "unusual")
+CAMERA_RULES = ("standing", "pacing", "repeated", "roaming", "unusual", "climbing")
 
 
 @section("behavior")

@@ -1,5 +1,5 @@
 import { CircleUserRound, Ellipsis, LogOut, Moon, Sun, WifiOff } from 'lucide-react'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Wordmark } from '@/components/brand'
 import { Dialog, Loading, useToast } from '@/components/ui'
@@ -8,7 +8,8 @@ import { cx } from '@/lib/cx'
 import { useRealtime } from '@/lib/realtime'
 import { useCan, useMe, useSession } from '@/lib/session'
 import { applyTheme, useTheme } from '@/lib/theme'
-import { navigation, type NavItem } from './navigation'
+import { allowed, navigation, type NavItem } from './navigation'
+import { NoticeList, NoticeStrip, useNotices } from './Notices'
 
 const MOBILE_SLOTS = 4
 
@@ -20,7 +21,7 @@ const sideLink = ({ isActive }: { isActive: boolean }) =>
 
 function useVisibleItems(): NavItem[] {
   const can = useCan()
-  return navigation.filter((item) => !item.permission || can(item.permission))
+  return useMemo(() => allowed(navigation, can), [can])
 }
 
 function useSignOut() {
@@ -88,12 +89,17 @@ export function AppShell() {
   const { connection } = useRealtime()
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const notices = useNotices()
+  const unseen = notices.notices.length
 
   useEffect(() => {
-    const current = items.find((item) => (item.to === '/' ? pathname === '/' : pathname.startsWith(item.to)))
-    document.title = `${current ? `${current.label} · ` : ''}${me.site_name}`
     window.scrollTo(0, 0)
-  }, [items, me.site_name, pathname])
+  }, [pathname])
+  useEffect(() => {
+    const current = items.find((item) => (item.to === '/' ? pathname === '/' : pathname.startsWith(item.to)))
+    // O número na aba mostra que há avisos a quem está em outra página do navegador.
+    document.title = `${unseen ? `(${unseen}) ` : ''}${current ? `${current.label} · ` : ''}${me.site_name}`
+  }, [items, me.site_name, pathname, unseen])
 
   const bar = items.slice(0, MOBILE_SLOTS)
   const extra = items.slice(MOBILE_SLOTS)
@@ -115,7 +121,7 @@ export function AppShell() {
             {me.site_name}
           </p>
         </div>
-        <nav aria-label="Principal" className="grid content-start gap-1 overflow-y-auto">
+        <nav aria-label="Principal" className="grid min-h-0 content-start gap-1 overflow-y-auto">
           {items.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === '/'} className={sideLink}>
               <Icon aria-hidden className="size-5" />
@@ -123,7 +129,8 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto grid gap-1 border-t border-line pt-3">
+        <NoticeList {...notices} />
+        <div className="grid gap-1 border-t border-line pt-3">
           <p className="truncate px-3 pb-1 text-sm text-soft">{me.user.full_name}</p>
           <AccountActions />
         </div>
@@ -138,7 +145,7 @@ export function AppShell() {
         <main
           id="conteudo"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[105rem] flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-8 lg:pt-7 lg:pb-10"
+          className="mx-auto w-full max-w-[105rem] flex-1 px-4 pt-5 pb-[calc(5.5rem+var(--strip,0rem)+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-8 lg:pt-7 lg:pb-10"
         >
           <Suspense fallback={<Loading />}>
             <Outlet />
@@ -146,21 +153,21 @@ export function AppShell() {
         </main>
       </div>
 
-      <nav
-        aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-deep pb-[env(safe-area-inset-bottom)] lg:hidden"
-      >
-        {bar.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cx(barLink, isActive ? 'text-lens' : 'text-soft')}>
-            <Icon aria-hidden className="size-[1.35rem]" />
-            {label}
-          </NavLink>
-        ))}
-        <button type="button" className={cx(barLink, 'text-soft')} onClick={() => setMenuOpen(true)}>
-          <Ellipsis aria-hidden className="size-[1.35rem]" />
-          Mais
-        </button>
-      </nav>
+      <div className="fixed inset-x-0 bottom-0 z-30 lg:hidden">
+        <NoticeStrip {...notices} />
+        <nav aria-label="Principal" className="flex border-t border-line bg-deep pb-[env(safe-area-inset-bottom)]">
+          {bar.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => cx(barLink, isActive ? 'text-lens' : 'text-soft')}>
+              <Icon aria-hidden className="size-[1.35rem]" />
+              {label}
+            </NavLink>
+          ))}
+          <button type="button" className={cx(barLink, 'text-soft')} onClick={() => setMenuOpen(true)}>
+            <Ellipsis aria-hidden className="size-[1.35rem]" />
+            Mais
+          </button>
+        </nav>
+      </div>
 
       <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} title={me.user.full_name} description={me.site_name}>
         <div className="grid gap-1">

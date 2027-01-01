@@ -76,6 +76,8 @@ class MarkOut(Output):
     ended_at: datetime
     level: Level
     title: str
+    # Vídeo do momento. Acontecimentos próximos dividem o mesmo.
+    clip_id: UUID | None
 
 
 class ZoneTotalOut(Output):

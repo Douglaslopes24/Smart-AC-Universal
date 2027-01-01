@@ -10,6 +10,8 @@ PERSON = 1.7
 # Alcance da lente, em alturas da imagem. As lentes comuns de segurança (2,8 a 4 mm) ficam entre 0,8 e 1,3. Com uma
 # lente mais fechada, quem anda em direção à câmera parece um pouco mais lento do que é.
 _LENS = 1.0
+# Menor inclinação da reta em que dá para medir a altura de alguém acima do chão. É a de uma câmera a 8 metros.
+_FLATTEST = 0.2
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +47,17 @@ class Plane:
         """Onde estão os pés. Cortados pela borda de baixo, são calculados pela posição da cabeça."""
         foot = top + height
         return foot if foot < 0.99 else max(foot, self.below(top) or foot)
+
+    def above(self, foot: float, height: float, size: float = 1.0) -> float | None:
+        """A quantos metros do chão estão os pés de alguém com ``size`` vezes a altura comum.
+
+        Quem sobe em um muro continua com o mesmo tamanho na imagem. Andando para longe, diminuiria. Vazio para uma
+        câmera muito alta, em que alguns por cento de erro na caixa já seriam metros.
+        """
+        if self.slope < _FLATTEST or height < self.smallest / 2:
+            return None
+        below = self.horizon + height / (self.slope * size)
+        return (below - foot) * PERSON * size / height
 
     def place(self, center: float, foot: float) -> tuple[float, float] | None:
         """Posição no chão, vista de cima: metros para o lado e de distância. ``center`` em alturas da imagem."""

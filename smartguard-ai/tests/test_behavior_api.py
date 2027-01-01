@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from backend.behavior import history
 from backend.core.clock import utcnow
 from backend.core.ids import uuid7
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack, ZoneVisit
@@ -165,6 +166,9 @@ async def test_the_moment_remains_after_the_passage_expires(app, admin, settings
     assert (await admin.get(f"{API}/events/{event.id}/photo.jpg")).status_code == 404
     await picture(settings, clip_folder(clip.id, clip.started_at) / "thumb.jpg", b"cena")
     assert (await admin.get(f"{API}/events/{event.id}/photo.jpg")).content == b"cena"
+    period = {"camera_id": str(gate), "from": iso(at - timedelta(hours=1)), "to": iso(at + timedelta(hours=1))}
+    marks = (await admin.get(f"{API}/events/marks", params=period)).json()
+    assert [mark["clip_id"] for mark in marks] == [str(clip.id)]
 
 
 async def test_marks_and_counts(app, admin):
@@ -188,12 +192,24 @@ async def test_marks_and_counts(app, admin):
         "to": iso(midnight + timedelta(hours=1)),
     }
     marks = (await admin.get(f"{API}/events/marks", params=period)).json()
-    assert [(mark["title"], mark["level"]) for mark in marks] == [
-        ("Entrada em área restrita: Jardim", "suspect"), ("Entrada em área restrita: Jardim", "suspect"),
-        ("Vai e vem", "attention"),
-    ]  # fmt: skip
+    assert [(mark["title"], mark["level"], mark["clip_id"]) for mark in marks] == [
+        ("Entrada em área restrita: Jardim", "suspect", None),
+        ("Entrada em área restrita: Jardim", "suspect", None),
+        ("Vai e vem", "attention", None),
+    ]
     too_long = {**period, "from": iso(midnight - timedelta(days=30))}
     assert (await admin.get(f"{API}/events/marks", params=too_long)).status_code == 422
+
+
+async def test_a_day_with_too_many_events_shows_the_newest(app, admin, monkeypatch):
+    monkeypatch.setattr(history, "_MAX_MARKS", 2)
+    gate = await add_camera(admin)
+    start = utcnow() - timedelta(minutes=10)
+    events = [happened(gate, start + timedelta(minutes=minute)) for minute in range(4)]
+    await store(app, *events)
+    period = {"camera_id": str(gate), "from": iso(start - timedelta(hours=1)), "to": iso(utcnow())}
+    marks = (await admin.get(f"{API}/events/marks", params=period)).json()
+    assert [mark["id"] for mark in marks] == [str(event.id) for event in events[2:]]
 
 
 async def test_the_movement_of_each_zone_and_of_each_person(app, admin):

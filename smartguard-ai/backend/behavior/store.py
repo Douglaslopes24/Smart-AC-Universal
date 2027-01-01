@@ -34,8 +34,9 @@ _BATCH = 200
 _DELETE_BATCH = 2000
 # Com o banco fora do ar, os registros esperam na memória até este limite. Depois os mais antigos são perdidos.
 _MAX_PENDING = 20_000
-# Um vídeo já encomendado serve para outro acontecimento se continua por pelo menos isto depois dele.
-_CLIP_MARGIN = timedelta(seconds=5)
+# Um vídeo que ainda espera o fim cresce para mostrar também o que acontece em seguida, até passar isto das margens.
+# É também o maior atraso para quem espera o vídeo. Sem limite, em um lugar movimentado ele nunca ficaria pronto.
+_CLIP_GROWTH = timedelta(seconds=60)
 _PROFILE_DAYS = 60
 # O que muda em um acontecimento depois de criado.
 _CHANGING = ("stage", "level", "notify", "ended_at", "active", "confirmed_at", "details")
@@ -253,25 +254,39 @@ async def _keep_event(
 async def _evidence(
     session: AsyncSession, event: BehaviorEvent, camera: Camera, rules: policy.Policy
 ) -> uuid.UUID | None:
-    """Liga o acontecimento a um vídeo. Devolve o identificador quando foi preciso encomendar outro."""
+    """Liga o acontecimento a um vídeo com as margens inteiras em volta dele, o de um vizinho ou um novo.
+
+    Devolve o identificador quando foi preciso encomendar outro.
+    """
     if rules.mode == "off":
         return None
-    recent = await session.scalar(
-        select(Clip.id)
+    start, end = event.occurred_at - rules.pre, event.occurred_at + rules.post
+    name = title(event.rule, event.zone_name)[:160]
+    details = {"rule": event.rule, "event": str(event.id), "level": event.level}
+    # Um vídeo que o gravador está pegando neste instante fica de fora.
+    near = (
+        select(Clip)
         .where(
             Clip.camera_id == camera.id, Clip.kind == "event", Clip.status != "failed",
-            Clip.started_at <= event.occurred_at, Clip.ended_at >= event.occurred_at + _CLIP_MARGIN,
+            Clip.started_at <= end, Clip.ended_at >= start,
         )
-        .order_by(Clip.ended_at.desc()).limit(1)
+        .order_by(Clip.ended_at.desc()).with_for_update(skip_locked=True)
     )  # fmt: skip
-    if recent is not None:
-        event.clip_id = recent
+    for clip in await session.scalars(near):
+        begins, ends = min(clip.started_at, start), max(clip.ended_at, end)
+        waiting = clip.status == "waiting"
+        covers = (begins, ends) == (clip.started_at, clip.ended_at)
+        if not covers and not (waiting and ends - begins <= rules.pre + rules.post + _CLIP_GROWTH):
+            continue
+        clip.started_at, clip.ended_at = begins, ends
+        if waiting and not at_least(clip.details.get("level", "info"), event.level):
+            # O nome e a foto de capa são do mais grave.
+            clip.occurred_at, clip.title, clip.details = event.occurred_at, name, details
+        event.clip_id = clip.id
         return None
     clip = clips.request(
-        session, camera, kind="event", occurred_at=event.occurred_at,
-        started_at=event.occurred_at - rules.pre, ended_at=event.occurred_at + rules.post,
-        title=title(event.rule, event.zone_name)[:160], expires_at=utcnow() + rules.keep_clips,
-        details={"rule": event.rule, "event": str(event.id), "level": event.level},
+        session, camera, kind="event", occurred_at=event.occurred_at, started_at=start, ended_at=end,
+        title=name, expires_at=utcnow() + rules.keep_clips, details=details,
     )  # fmt: skip
     await session.flush()
     event.clip_id = clip.id

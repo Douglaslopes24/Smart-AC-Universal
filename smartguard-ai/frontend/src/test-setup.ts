@@ -15,4 +15,8 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.removeAttribute('open')
 }
-window.scrollTo = () => {}
+// Como no Chrome atual, devolve uma promessa: um efeito que a repassa ao React é um defeito.
+window.scrollTo = (() => Promise.resolve()) as unknown as typeof window.scrollTo
+window.matchMedia ??= (query) =>
+  Object.assign(new EventTarget(), { matches: false, media: query, onchange: null, addListener() {}, removeListener() {} }) as MediaQueryList
+Element.prototype.setPointerCapture ??= () => {}

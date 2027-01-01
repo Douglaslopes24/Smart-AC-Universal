@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ColumnChart } from '@/components/charts'
-import { Button, LoadError, Loading, Notice, PageHeader, Panel, SelectField } from '@/components/ui'
+import { Button, LoadError, Loading, Notice, Panel, SelectField } from '@/components/ui'
 import { DayPicker } from '@/features/recordings/DayPicker'
 import { useCameras } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
@@ -13,6 +13,7 @@ import { useNow } from '@/lib/use-now'
 import { dayOf } from '@/lib/zoned'
 import { busiest, dayColumns, hourColumns, rangeOf, sum, type Span } from './movement'
 import { Passages } from './Passages'
+import { ZoneTotals } from './ZoneTotals'
 
 const HOUR = 3_600_000
 const spans: { value: Span; label: string }[] = [
@@ -100,7 +101,7 @@ export function AnalysisPage() {
 
   return (
     <>
-      <PageHeader title="Análise" description="O que passou em frente às câmeras. Quem sai e volta é contado de novo." />
+      <p className="mb-4 text-soft">O que passou em frente às câmeras. Quem sai e volta é contado de novo.</p>
       {engine === null && (
         <div className="mb-4">
           <Notice tone="critical" title="O serviço de análise está parado">
@@ -225,6 +226,7 @@ export function AnalysisPage() {
           )}
         </Panel>
         {!cameraId && ranking.data && <Ranking rows={ranking.data} group={group} names={names} onChoose={(id) => change({ camera: id })} />}
+        <ZoneTotals range={range} cameraId={cameraId} names={names} period={span !== 'dia' ? span : day === today ? '' : 'tudo'} />
         <Panel
           title={chosen ? `${groupOf(group).label} das ${chosen.name}` : `${groupOf(group).label} ${when}`}
           actions={

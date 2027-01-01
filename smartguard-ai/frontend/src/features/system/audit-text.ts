@@ -7,6 +7,7 @@ export function describeAudit({ action, username, details }: AuditEntry): string
   const who = username ?? 'Sistema'
   const target = typeof details.username === 'string' ? details.username : 'um usuário'
   const name = `"${typeof details.name === 'string' ? details.name : ''}"`
+  const place = typeof details.camera === 'string' ? ` na câmera "${details.camera}"` : ''
   switch (action) {
     case 'setup.completed':
       return `${who} fez a configuração inicial`
@@ -52,6 +53,14 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} mudou a gravação da câmera ${name}`
     case 'camera.detection_updated':
       return `${who} mudou a análise de imagens da câmera ${name}`
+    case 'camera.behavior_updated':
+      return `${who} mudou o que é observado na câmera ${name}`
+    case 'zone.created':
+      return `${who} criou a zona ${name}${place}`
+    case 'zone.updated':
+      return `${who} alterou a zona ${name}${place}`
+    case 'zone.deleted':
+      return `${who} excluiu a zona ${name}${place}`
     case 'recording.viewed':
       return `${who} assistiu a gravações da câmera ${name}`
     case 'recording.locked':

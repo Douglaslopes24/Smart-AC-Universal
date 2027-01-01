@@ -9,6 +9,7 @@ import random
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Any
 
 from backend.behavior.ledger import Change, Occurrence
@@ -42,10 +43,10 @@ class Camera:
         x, y = self._pixel(side, 0, far)
         return x * 9 / 16 + 0.5, y
 
-    def see(self, side: float, far: float, tall: float = 1.7) -> tuple[float, float, float, float]:
-        """Caixa de uma pessoa parada em um ponto do chão, em metros. Imagem de 16:9."""
-        x, foot = self._pixel(side, 0, far)
-        _, top = self._pixel(side, tall, far)
+    def see(self, side: float, far: float, tall: float = 1.7, up: float = 0) -> tuple[float, float, float, float]:
+        """Caixa de uma pessoa parada em um ponto do chão, ou ``up`` metros acima dele. Imagem de 16:9."""
+        x, foot = self._pixel(side, up, far)
+        _, top = self._pixel(side, up + tall, far)
         height = foot - top
         return x * 9 / 16 + 0.5 - height * 0.1, top, height * 0.2, height
 
@@ -89,6 +90,8 @@ class Walker:
     legless: Sequence[tuple[float, float, float]] = ()
     crouched: Sequence[tuple[float, float, float]] = ()
     tall: float = 1.7
+    # Metros acima do chão em cada momento, com linha reta entre um e outro. Antes e depois, no chão.
+    climbs: Sequence[tuple[float, float]] = ()
     # Roupa de ``CLOTHES``. Vazio: nunca aparece bem o bastante para se ver a cor.
     wears: str | None = None
 
@@ -100,6 +103,12 @@ class Walker:
                 part = (moment - start) / (end - start) if end > start else 1.0
                 return a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part
         return self.path[-1][1]
+
+    def up(self, moment: float) -> float:
+        for (start, a), (end, b) in pairwise(self.climbs):
+            if start <= moment <= end:
+                return a + (b - a) * ((moment - start) / (end - start) if end > start else 1.0)
+        return 0.0
 
     def seen(self, box: tuple[float, float, float, float], moment: float) -> tuple[float, float, float, float]:
         """A parte da caixa que aparece neste momento."""
@@ -217,7 +226,7 @@ class Stage:
                 elif known is not None:
                     tracks.append(self._public(known, walker, known[4], seen=False))
                 continue
-            body = walker.seen(self.camera.see(*place, walker.tall), step)
+            body = walker.seen(self.camera.see(*place, walker.tall, walker.up(step)), step)
             box = _cut(value * self._noise.gauss(1, 0.006) for value in body)
             if known is None:
                 self.number += 1

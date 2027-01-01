@@ -75,7 +75,7 @@ export function IconButton({
 
 // ---------------------------------------------------------------- campos
 
-const control =
+export const control =
   'w-full min-h-11 rounded-field border bg-deep px-3 text-base text-ink placeholder:text-faint transition-colors focus:border-lens focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0'
 
 interface FieldProps {
@@ -152,7 +152,7 @@ export function SelectField({
 
 export function Checkbox({ label, hint, ...rest }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.95rem]">
+    <label className={cx('flex min-h-11 cursor-pointer gap-3 text-[0.95rem]', hint ? 'items-start py-2' : 'items-center')}>
       <input type="checkbox" className="size-5 shrink-0 accent-lens" {...rest} />
       <span>
         {label}
@@ -168,15 +168,18 @@ export function Choices<T extends string>({
   value,
   onChange,
   items,
+  stacked,
 }: {
   legend: string
   value: T
   onChange: (value: T) => void
   items: { value: T; label: string; hint?: string }[]
+  /** Uma embaixo da outra, para colunas estreitas. */
+  stacked?: boolean
 }) {
   const name = useId()
   return (
-    <fieldset className="grid gap-2 sm:grid-cols-3">
+    <fieldset className={cx('grid gap-2', !stacked && 'sm:grid-cols-3')}>
       <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
       {items.map((item) => (
         <label
@@ -209,17 +212,20 @@ export function Switch({
   checked,
   onChange,
   disabled,
+  quiet,
 }: {
   label: string
   hint?: string
   checked: boolean
   onChange: (value: boolean) => void
   disabled?: boolean
+  /** Sem o texto à vista, quando a linha em que ele está já diz do que se trata. */
+  quiet?: boolean
 }) {
   const id = useId()
   return (
     <div className="flex min-h-11 items-center justify-between gap-4">
-      <span id={id} className="text-[0.95rem]">
+      <span id={id} className={quiet ? 'sr-only' : 'text-[0.95rem]'}>
         {label}
         {hint && <span className="block text-sm text-soft">{hint}</span>}
       </span>
@@ -290,7 +296,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 }
 
 export type Tone = 'ok' | 'info' | 'attention' | 'suspect' | 'critical' | 'neutral'
-const toneText: Record<Tone, string> = {
+export const toneText: Record<Tone, string> = {
   ok: 'text-ok',
   info: 'text-info',
   attention: 'text-attention',
@@ -298,7 +304,7 @@ const toneText: Record<Tone, string> = {
   critical: 'text-critical',
   neutral: 'text-soft',
 }
-const toneIcon: Record<Tone, LucideIcon> = {
+export const toneIcon: Record<Tone, LucideIcon> = {
   ok: CircleCheck,
   info: Info,
   attention: TriangleAlert,
@@ -459,6 +465,8 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // Esc em uma janela aberta de dentro desta fecha só a de cima.
+        if (event.target !== ref.current) return
         event.preventDefault()
         onClose()
       }}
@@ -557,7 +565,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (text: string, tone: Tone = 'ok') => {
       const id = ++counter.current
-      setToasts((list) => [...list.slice(-2), { id, tone, text }])
+      // A mesma mensagem de novo toma o lugar da anterior.
+      setToasts((list) => [...list.filter((toast) => toast.text !== text).slice(-2), { id, tone, text }])
       setTimeout(() => dismiss(id), tone === 'critical' ? 9000 : 4500)
     },
     [dismiss],
@@ -567,7 +576,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 grid justify-items-center gap-2 lg:inset-x-auto lg:right-5 lg:bottom-5"
+        className="pointer-events-none fixed inset-x-3 bottom-[calc(5.25rem+var(--strip,0rem)+env(safe-area-inset-bottom))] z-50 grid justify-items-center gap-2 lg:inset-x-auto lg:right-5 lg:bottom-5"
       >
         {toasts.map(({ id, tone, text }) => {
           const Icon = toneIcon[tone]

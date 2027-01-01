@@ -15,14 +15,20 @@ import { SessionProvider, useSession } from '@/lib/session'
 const SetupPage = lazy(() => import('@/features/setup/SetupPage').then((m) => ({ default: m.SetupPage })))
 const SystemPage = lazy(() => import('@/features/system/SystemPage').then((m) => ({ default: m.SystemPage })))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const SettingsIndex = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsIndex })))
+const ZonesSection = lazy(() => import('@/features/settings/ZonesSection').then((m) => ({ default: m.ZonesSection })))
+const BehaviorSection = lazy(() => import('@/features/settings/BehaviorSection').then((m) => ({ default: m.BehaviorSection })))
 const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').then((m) => ({ default: m.GeneralSection })))
 const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
 const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
 const CameraPage = lazy(() => import('@/features/cameras/CameraPage').then((m) => ({ default: m.CameraPage })))
+const ZonesPage = lazy(() => import('@/features/zones/ZonesPage').then((m) => ({ default: m.ZonesPage })))
 const RecordingsLayout = lazy(() => import('@/features/recordings/RecordingsLayout').then((m) => ({ default: m.RecordingsLayout })))
 const ReplayPage = lazy(() => import('@/features/recordings/ReplayPage').then((m) => ({ default: m.ReplayPage })))
 const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) => ({ default: m.ClipsPage })))
-const AnalysisPage = lazy(() => import('@/features/analysis/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
+const AnalysisLayout = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisLayout })))
+const AnalysisIndex = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisIndex })))
+const BehaviorPage = lazy(() => import('@/features/behavior/BehaviorPage').then((m) => ({ default: m.BehaviorPage })))
 const StorageSection = lazy(() => import('@/features/settings/StorageSection').then((m) => ({ default: m.StorageSection })))
 const DetectionSection = lazy(() => import('@/features/settings/DetectionSection').then((m) => ({ default: m.DetectionSection })))
 const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
@@ -57,6 +63,7 @@ const router = createBrowserRouter([
           { index: true, element: <DashboardPage /> },
           { path: 'cameras', element: <CamerasPage /> },
           { path: 'cameras/:id', element: <CameraPage /> },
+          { path: 'cameras/:id/zonas', element: <ZonesPage /> },
           {
             path: 'gravacoes',
             element: <RecordingsLayout />,
@@ -65,17 +72,26 @@ const router = createBrowserRouter([
               { path: 'salvos', element: <ClipsPage /> },
             ],
           },
-          { path: 'analise', element: <AnalysisPage /> },
+          {
+            path: 'analise',
+            element: <AnalysisLayout />,
+            children: [
+              { index: true, element: <AnalysisIndex /> },
+              { path: 'comportamento', element: <BehaviorPage /> },
+            ],
+          },
           { path: 'sistema', element: <SystemPage /> },
           {
             path: 'configuracoes',
             element: <SettingsPage />,
             children: [
-              { index: true, element: <Navigate to="cameras" replace /> },
+              { index: true, element: <SettingsIndex /> },
               { path: 'cameras', element: <CamerasSection /> },
               { path: 'cameras/nova', element: <AddCameraPage /> },
               { path: 'cameras/:id', element: <EditCameraPage /> },
+              { path: 'zonas', element: <ZonesSection /> },
               { path: 'ia', element: <DetectionSection /> },
+              { path: 'comportamento', element: <BehaviorSection /> },
               { path: 'armazenamento', element: <StorageSection /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },

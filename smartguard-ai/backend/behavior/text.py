@@ -103,11 +103,16 @@ def _unusual(who: str, _: str, d: Details) -> str:
     return f"{who} apareceu {hours}. Em {d['days']} dias observados, {seen} gente nesse horário."
 
 
+def _climbing(who: str, _: str, d: Details) -> str:
+    did = {"up": "subiu", "down": "desceu", "over": "subiu e desceu"}[d["way"]]
+    return f"{who} {did} cerca de {f'{d["meters"]:.1f}'.replace('.', ',')} m no mesmo lugar."
+
+
 _TEXTS: dict[str, Callable[[str, str, Details], str]] = {
     "intrusion": _intrusion, "crossing": _crossing, "wrong_way": _wrong_way, "running": _running,
     "restricted_dwell": _dwell, "access_dwell": _access_dwell, "dwell": _dwell, "standing": _standing,
     "pacing": _pacing, "approaches": _approaches, "repeated": _repeated, "roaming": _roaming,
-    "vehicle": _vehicle, "unusual": _unusual,
+    "vehicle": _vehicle, "unusual": _unusual, "climbing": _climbing,
 }  # fmt: skip
 
 

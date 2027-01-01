@@ -9,7 +9,7 @@ import { usePages } from '@/lib/use-pages'
 import { describeAudit } from './audit-text'
 
 const tabs = [
-  { value: 'avisos', label: 'Avisos', icon: ScrollText },
+  { value: 'registros', label: 'Registros', icon: ScrollText },
   { value: 'auditoria', label: 'Auditoria', icon: ClipboardList },
 ] as const
 type Tab = (typeof tabs)[number]['value']
@@ -37,7 +37,7 @@ function Logs() {
   const query = usePages<SystemLog>(['system', 'logs'], '/system/logs', { level: level || undefined })
   return (
     <Panel
-      title="Avisos do sistema"
+      title="Registros do sistema"
       description="Falhas e alertas técnicos dos últimos 30 dias."
       actions={
         <div className="flex items-end gap-2">
@@ -54,7 +54,7 @@ function Logs() {
       {query.isPending && <Loading />}
       {query.error && <LoadError error={query.error} retry={() => void query.refetch()} />}
       {query.data && !query.items.length && (
-        <Empty icon={ShieldCheck} title="Nenhum aviso">
+        <Empty icon={ShieldCheck} title="Nenhum registro">
           {level ? 'Nada com este nível no período.' : 'Nenhuma falha registrada nos últimos 30 dias.'}
         </Empty>
       )}
@@ -115,12 +115,12 @@ function Audit() {
 
 export function SystemPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (tabs.find((item) => item.value === params.get('aba'))?.value ?? 'avisos') as Tab
+  const tab = (tabs.find((item) => item.value === params.get('aba'))?.value ?? 'registros') as Tab
   return (
     <>
       <PageHeader title="Sistema" />
       <Tabs label="Sistema" value={tab} onChange={(value) => setParams({ aba: value }, { replace: true })} items={[...tabs]} />
-      {tab === 'avisos' ? <Logs /> : <Audit />}
+      {tab === 'registros' ? <Logs /> : <Audit />}
     </>
   )
 }

@@ -17,3 +17,10 @@ export const every =
 export function patch<T>(client: QueryClient, key: QueryKey, change: (old: T) => T): void {
   client.setQueryData<T>(key, (old) => old && change(old), { updatedAt: client.getQueryState(key)?.dataUpdatedAt })
 }
+
+/**
+ * Refaz as buscas que já estavam a caminho quando um aviso chegou: elas trariam o estado de antes dele.
+ * Só para avisos raros. Com muitos por segundo, nenhuma busca chegaria ao fim.
+ */
+export const overtake = (client: QueryClient, key: QueryKey) =>
+  client.invalidateQueries({ queryKey: key, predicate: (query) => query.state.fetchStatus === 'fetching' })

@@ -39,11 +39,13 @@ test('ao vivo: caixas sobre o vídeo, a mesma lista em palavras, e a escolha de 
     await page.getByText(/imagens por segundo, .* analisadas pela IA em \d+ ms cada/).waitFor()
     await shot(page, 'analise-ao-vivo-computador')
 
-    await page.getByRole('button', { name: 'Esconder detecções' }).click()
+    const toggle = page.getByRole('button', { name: 'Detecções' })
+    await toggle.click()
     assert.equal(await page.locator('canvas[data-overlay]').count(), 0)
     await page.reload()
-    await page.getByRole('button', { name: 'Mostrar detecções' }).waitFor()
-    await page.getByRole('button', { name: 'Mostrar detecções' }).click()
+    await toggle.waitFor()
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false')
+    await toggle.click()
     await until('caixas de volta', 25, async () => (await boxes(page)) > 0)
     assert.deepEqual(problems, [])
   } finally {
@@ -176,7 +178,10 @@ test('cada perfil vê só o que pode', async () => {
     await until('caixas para quem só assiste', 40, async () => (await boxes(viewer.page)) > 0)
     await assertFits(viewer.page, 'Câmera')
     await shot(viewer.page, 'analise-ao-vivo-celular')
-    assert.equal(await viewer.page.getByRole('link', { name: 'Análise' }).count(), 0)
+    // Acompanha os acontecimentos, mas não as estatísticas de movimento.
+    await viewer.page.getByRole('link', { name: 'Análise' }).tap()
+    await viewer.page.waitForURL('**/analise/comportamento')
+    assert.equal(await viewer.page.getByRole('link', { name: 'Movimento' }).count(), 0)
     assert.equal(await status(viewer.page, photo), 403, 'a foto de quem passou exige permissão')
     for (const [path, wanted] of [['/tracks', 403], ['/tracks/today', 200], ['/detection/status', 200], [`/cameras/${camera}/options/detection`, 403]])
       assert.equal((await request(viewer.page, 'GET', path)).status, wanted, path)

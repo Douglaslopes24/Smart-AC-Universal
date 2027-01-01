@@ -22,6 +22,7 @@ class Mark:
     ended_at: datetime
     level: str
     title: str
+    clip_id: uuid.UUID | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,11 +85,18 @@ async def marks(session: AsyncSession, camera_id: uuid.UUID, start: datetime, en
     """O que aconteceu em uma câmera, para a linha do tempo."""
     event = BehaviorEvent
     rows = await session.execute(
-        select(event.id, event.occurred_at, event.ended_at, event.level, event.rule, event.zone_name)
+        select(
+            event.id, event.occurred_at, event.ended_at, event.level, event.rule, event.zone_name, event.clip_id
+        )
         .where(event.camera_id == camera_id, event.occurred_at >= start, event.occurred_at < end)
-        .order_by(event.occurred_at).limit(_MAX_MARKS)
+        .order_by(event.occurred_at.desc()).limit(_MAX_MARKS)
     )  # fmt: skip
-    return [Mark(row.id, row.occurred_at, row.ended_at, row.level, title(row.rule, row.zone_name)) for row in rows]
+    found = [
+        Mark(row.id, row.occurred_at, row.ended_at, row.level, title(row.rule, row.zone_name), row.clip_id)
+        for row in rows
+    ]
+    # Em um dia com acontecimentos demais, ficam os mais novos.
+    return found[::-1]
 
 
 async def counts_since(session: AsyncSession, since: datetime) -> list[tuple[uuid.UUID | None, str, str, int]]:

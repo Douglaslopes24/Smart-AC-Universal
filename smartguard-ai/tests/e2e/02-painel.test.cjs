@@ -32,7 +32,7 @@ for (const size of ['computador', 'tablet', 'celular'])
       await assertFits(page, 'Painel')
       await shot(page, `painel-${size}`)
       for (const [url, title] of [
-        ['/sistema', 'Avisos do sistema'],
+        ['/sistema', 'Registros do sistema'],
         ['/sistema?aba=auditoria', 'Quem entrou'],
         ['/configuracoes/local', 'Nome do local'],
         ['/configuracoes/usuarios', 'Novo usuário'],

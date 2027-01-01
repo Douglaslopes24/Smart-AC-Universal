@@ -113,7 +113,7 @@ Sem placa, a análise usa o processador. Com uma placa, use o arquivo correspond
 
 | Placa | Linha no `.env` | Antes |
 |---|---|---|
-| NVIDIA | `COMPOSE_FILE=docker-compose.yml:docker-compose.nvidia.yml` | Instale o driver e o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) |
+| NVIDIA | `COMPOSE_FILE=docker-compose.yml:docker-compose.nvidia.yml` | Instale o driver, [versão 580 ou mais nova](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html), e o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) |
 | Intel integrada, 6ª geração ou mais nova | `COMPOSE_FILE=docker-compose.yml:docker-compose.intel.yml` | Preencha `SMARTGUARD_RENDER_GROUP` com o resultado de `getent group render \| cut -d: -f3` |
 
 Depois, `docker compose up -d --build`. O equipamento em uso aparece em Configurações, Inteligência artificial. Se a placa não responder, a análise continua no processador e o painel avisa.
@@ -134,6 +134,40 @@ O SmartGuard escreve a configuração das câmeras, reinicia o Frigate quando o 
 **Não abra as portas do Frigate na rede.** A tela dele não é necessária, e o SmartGuard não a expõe.
 
 > **O que foi testado:** a ponte funcionou com o Frigate 0.11.1 de verdade. A versão instalada aqui, 0.18.4, não pôde ser baixada no ambiente de desenvolvimento: a configuração gerada foi aceita pelo validador dela, e o formato das mensagens veio do código-fonte. **Falta rodar essa versão.**
+
+## Zonas e comportamento
+
+Uma zona diz ao sistema o que importa em cada pedaço da imagem. Sem nenhuma zona, a câmera já percebe quem fica parado por muito tempo, quem anda de um lado para o outro e quem aparece em um horário fora do comum.
+
+1. Abra a câmera e escolha **Zonas**, ou vá em Configurações, Zonas.
+2. Escolha o tipo e toque nos cantos da área, sobre a imagem. Para fechar a área, toque no primeiro ponto. Em uma linha, toque duas vezes no último.
+3. Dê um nome, que aparece nos avisos, e salve. Vale em segundos, sem reiniciar.
+
+| Para | Use |
+|---|---|
+| Saber que alguém entrou no quintal ou no jardim | Zona protegida |
+| Saber que alguém passou por um muro, cerca ou divisa | Linha virtual, desenhada no chão, junto ao muro |
+| Vigiar quem fica diante de uma porta, portão ou janela | Zona de acesso, no chão em frente |
+| Contar quem passa na calçada e notar quem volta várias vezes | Zona de observação |
+| Limitar o tempo em uma recepção, corredor ou vaga | Zona de permanência |
+| Diferenciar quem chega pelo caminho normal | Zona de entrada. Quem vem por ela preocupa menos |
+| Notar quem entra por onde só se sai | Zona de saída |
+| Não analisar a rua, uma árvore ou a casa vizinha | Zona ignorada |
+
+**O que conta é onde estão os pés.** Desenhe a zona no chão, e não sobre a parede ou a porta.
+
+| Onde | O que |
+|---|---|
+| Na zona | Horários, tempo máximo, direção permitida, sensibilidade, o que observar, nível e aviso |
+| Configurações, Câmeras, a câmera | O que observar fora das zonas e em que horário |
+| Configurações, Comportamento | Os limites gerais: segundos parado, voltas, passagens, velocidade e prazo do histórico |
+| Análise, Comportamento | Tudo o que foi percebido, com foto, vídeo e a explicação |
+
+Dicas que evitam avisos demais:
+
+- Em um lugar movimentado, defina **horários**. Uma calçada interessa à noite, e não às 10 da manhã.
+- Comece com poucas zonas e desligue **Avisar** nas que só servem para contar.
+- **Possível escalada** é experimental e nunca foi testada com uma escalada de verdade. Desligue na câmera que vê uma escada ou rampa.
 
 ## Configurações do arquivo `.env`
 
@@ -198,5 +232,7 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | O Frigate não está respondendo | Ele leva cerca de um minuto para ligar. Depois disso, veja `docker compose logs frigate` |
 | "Esta câmera envia imagens fora de ordem" | Desligue os quadros B na câmera. Com eles, o vídeo ao vivo fica alguns segundos atrasado |
 | Pessoas longe não são vistas | Use *Detalhe: Detalhada* ou *Sensibilidade: Alta*, ou aproxime a câmera |
+| Avisos demais de uma zona | Diminua a sensibilidade dela, defina horários ou aumente o tempo máximo |
+| Uma zona que nunca avisa | Veja se ela está ligada e dentro do horário, e se foi desenhada no chão |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

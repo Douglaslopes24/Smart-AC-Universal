@@ -42,6 +42,8 @@ def test_durations_are_short(seconds, expected):
          "Uma pessoa passou 3 vezes por “Calçada” em 4 min, indo e voltando, sem sair de vista. "
          "Intervalo médio: 2 min."),
         ("vehicle", "motorcycle", {"seconds": 4}, "Garagem", True, "Uma moto chegou e parou em “Garagem”."),
+        ("climbing", "person", {"meters": 2.1, "way": "over"}, None, False,
+         "Uma pessoa subiu e desceu cerca de 2,1 m no mesmo lugar."),
         ("unusual", "person", {"hour": 23, "busy": 0, "days": 30}, None, True,
          "Uma pessoa apareceu entre 23h e 0h. Em 30 dias observados, nenhum teve gente nesse horário."),
         ("unusual", "person", {"hour": 3, "busy": 2, "days": 30}, None, True,

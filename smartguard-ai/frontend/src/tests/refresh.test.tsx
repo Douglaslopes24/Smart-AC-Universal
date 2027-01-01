@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { every, patch } from '@/lib/refresh'
+import { every, overtake, patch } from '@/lib/refresh'
 
 afterEach(() => vi.useRealTimers())
 
@@ -42,6 +42,35 @@ describe('busca periódica junto com avisos ao vivo', () => {
     const now = Date.now()
     expect(every(20_000)({ state: { dataUpdatedAt: now - 60_000, errorUpdatedAt: now - 5000 } })).toBeGreaterThan(14_000)
     expect(every(20_000)({ state: { dataUpdatedAt: now - 60_000, errorUpdatedAt: 0 } })).toBe(1000)
+  })
+  it('uma busca que já estava a caminho não desfaz o que um aviso trouxe', async () => {
+    vi.useFakeTimers()
+    const client = new QueryClient()
+    let now = 'em andamento'
+    const search = () => {
+      const seen = now
+      return new Promise<string>((done) => setTimeout(() => done(seen), 100))
+    }
+    const Show = () => <p>{useQuery({ queryKey: ['z'], queryFn: search }).data ?? 'nada'}</p>
+    render(
+      <QueryClientProvider client={client}>
+        <Show />
+      </QueryClientProvider>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(50))
+    act(() => {
+      now = 'terminou'
+      client.setQueryData(['z'], now)
+      void overtake(client, ['z'])
+    })
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    expect(screen.getByText('terminou')).toBeTruthy()
+    // Sem nada a caminho, um aviso não causa outra busca.
+    const fetched = client.getQueryState(['z'])!.dataUpdateCount
+    await act(() => overtake(client, ['z']))
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    expect(client.getQueryState(['z'])!.dataUpdateCount).toBe(fetched)
+    client.clear()
   })
   it('um aviso antes da primeira busca não inventa dados', () => {
     const client = new QueryClient()

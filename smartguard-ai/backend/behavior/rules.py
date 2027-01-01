@@ -32,6 +32,8 @@ _ROAMING_WINDOW = 600.0
 # Entrada e saída são o caminho normal de quem chega e vai embora.
 _ROAMING_KINDS = ("protected", "watch", "access", "dwell")
 _PARKED_SECONDS = 3.0
+# Subir de um lado e descer do outro são um acontecimento só.
+_CLIMBED_SECONDS = 10.0
 # Duas passagens são separadas por pelo menos isto. Menos é a mesma, interrompida por um poste.
 _BETWEEN_PASSES = 10.0
 # Em rua movimentada sempre há alguém de roupa parecida. Só vale o que o acaso explicaria em 2% dos casos, e em
@@ -169,9 +171,9 @@ def pacing(subject: Subject, view: View) -> Iterator[Finding]:
     turns = [turn for turn in subject.legs.turns if view.at - turn <= _PACING_WINDOW]
     # Depois da última volta, o comportamento ainda vale por um tempo: a pessoa está no meio do trecho seguinte.
     if len(turns) >= view.camera.pacing_turns and view.at - turns[-1] <= 20:
-        first = turns[-view.camera.pacing_turns]
-        details = {"turns": len(turns), "limit": view.camera.pacing_turns, "seconds": round(turns[-1] - first)}
-        yield _anywhere(subject, view, "pacing", first, details)
+        seconds = round(turns[-1] - turns[0])
+        details = {"turns": len(turns), "limit": view.camera.pacing_turns, "seconds": seconds}
+        yield _anywhere(subject, view, "pacing", turns[0], details)
 
 
 def approaches(subject: Subject, view: View) -> Iterator[Finding]:
@@ -275,6 +277,17 @@ def roaming(subject: Subject, view: View) -> Iterator[Finding]:
         yield _anywhere(subject, view, "roaming", first, details)
 
 
+def climbing(subject: Subject, view: View) -> Iterator[Finding]:
+    """Subiu ou desceu no mesmo lugar, como quem passa por cima de um muro. Experimental: ver ``Behavior``."""
+    climb = subject.climb
+    if subject.group != "person" or not view.open or "climbing" in view.camera.off:
+        return
+    if climb.at is not None and view.at - climb.at <= _CLIMBED_SECONDS:
+        details = {"meters": round(climb.meters, 1), "way": climb.way}
+        level = LEVELS[min(LEVELS.index("suspect"), LEVELS.index(view.camera.level) + 1)]
+        yield Finding("climbing", climb.since, climb.at, details, "suspicion", level, view.camera.notify)
+
+
 def vehicle(subject: Subject, view: View) -> Iterator[Finding]:
     """Veículo que chegou e parou. O que já estava estacionado quando a câmera ligou não chegou a lugar nenhum."""
     if subject.group not in WHEELS or not subject.moved:
@@ -290,6 +303,7 @@ def _anywhere(subject: Subject, view: View, rule: str, since: float, details: di
 
 RULES: tuple[Rule, ...] = (
     intrusion, crossing, wrong_way, running, dwelling, standing, pacing, approaches, repeated, roaming, vehicle,
+    climbing,
 )  # fmt: skip
 
 
