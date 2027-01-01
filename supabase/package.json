@@ -1,0 +1,16 @@
+{
+  "name": "word-hunter-servidor",
+  "private": true,
+  "description": "Ferramentas do servidor. As funções publicadas não usam nenhuma dependência.",
+  "scripts": {
+    "iniciar": "supabase start --workdir ..",
+    "parar": "supabase stop --workdir ..",
+    "recriar": "supabase db reset --workdir ..",
+    "dicionario": "deno run --allow-read --allow-write=functions/_shared/engine ferramentas/gerar-dicionario.ts",
+    "testar": "bash testar.sh"
+  },
+  "devDependencies": {
+    "deno": "2.9.10",
+    "supabase": "3.8.0"
+  }
+}

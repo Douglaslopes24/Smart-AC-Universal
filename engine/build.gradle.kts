@@ -27,4 +27,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // O ContractTest compara com estes arquivos, ou os regrava quando a variável pede.
+    inputs.dir(rootProject.file("contract"))
+    inputs.property("contrato", providers.environmentVariable("WORDHUNTER_CONTRACT").orElse(""))
 }

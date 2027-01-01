@@ -12,3 +12,9 @@ keystore.properties
 .env
 .env.*
 !.env.example
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+supabase/functions/.env
+node_modules/

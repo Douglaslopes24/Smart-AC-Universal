@@ -8,7 +8,7 @@ Jogo Android de caça-palavras com níveis infinitos, desafio diário, ranking e
 |---|---|---|
 | 1 | Motor do jogo, dicionário, pontuação, dificuldade automática e níveis infinitos | Pronta |
 | 2 | Aplicativo Android jogável offline (Compose, Room, DataStore) | Pronta, falta testar em aparelho real |
-| 3 | Backend Supabase: migrações SQL, RLS e Edge Functions | A fazer |
+| 3 | Servidor Supabase: migrações SQL, RLS e Edge Functions | Pronta, falta publicar |
 | 4 | Conta, sincronização, desafio diário e ranking | A fazer |
 | 5 | XP, moedas, conquistas e loja | A fazer |
 | 6 | Multiplayer | A fazer |
@@ -36,6 +36,8 @@ Os modos que dependem de etapas futuras não aparecem no menu até funcionarem.
 
 Roda no Android 8.0 (API 26) ou mais novo. O APK de publicação ainda sai sem assinatura.
 
+O servidor tem comandos próprios, de teste e de publicação: veja [docs/servidor.md](docs/servidor.md).
+
 ## Estrutura
 
 - `engine/`: motor em Kotlin puro, sem Android e sem rede.
@@ -49,13 +51,17 @@ Roda no Android 8.0 (API 26) ou mais novo. O APK de publicação ainda sai sem a
   - `ui/`: telas, navegação e tema visual.
   - `schemas/`: esquema do banco em cada versão, usado para testar migrações.
 - `tools/board-cli/`: mostra no terminal o tabuleiro de uma seed.
-- `docs/licencas/`: licença da fonte Lexend.
+- `supabase/`: servidor. Banco em SQL, funções em TypeScript e testes.
+- `contract/`: tabuleiros e partidas gravados pelo motor. O servidor precisa chegar aos mesmos
+  resultados.
+- `docs/`: documentação do servidor e licença da fonte Lexend.
 
 ## Manutenção
 
 **Acrescentar palavras.** Edite `engine/src/main/resources/dictionary/pt-BR/<tema>.txt`. Os
 acentos ficam no arquivo; a grade usa só A a Z. Os testes recusam palavras repetidas e temas
-com poucas palavras.
+com poucas palavras. Depois, regrave o contrato e o dicionário do servidor, como explica
+[docs/servidor.md](docs/servidor.md#manutenção).
 
 **Acrescentar um idioma.** Crie `dictionary/<idioma>/` com os mesmos nomes de arquivo do
 `pt-BR`, incluindo `_letras.txt` (peso de cada letra no preenchimento) e `_bloqueadas.txt`

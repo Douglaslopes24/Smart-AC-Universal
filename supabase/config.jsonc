@@ -1,0 +1,77 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "word-hunter",
+
+  "api": {
+    "enabled": true,
+    "port": 54321,
+    // O schema `private` guarda gabaritos e regras internas e nunca pode entrar nesta lista.
+    "schemas": ["public"],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 200,
+    // Toda tabela e função nova nasce fechada; o acesso é dado uma a uma nas migrações.
+    "auto_expose_new_tables": false
+  },
+
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "migrations": { "enabled": true },
+    "seed": { "enabled": false }
+  },
+
+  "realtime": { "enabled": true },
+
+  "auth": {
+    "enabled": true,
+    "site_url": "com.wordhunter.app://login",
+    "additional_redirect_urls": [],
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "enable_signup": true,
+    // O jogador entra como visitante e liga um e-mail depois, sem perder o progresso.
+    "enable_anonymous_sign_ins": true,
+    "enable_manual_linking": true,
+    "minimum_password_length": 8,
+    "password_requirements": "letters_digits",
+    "rate_limit": {
+      "email_sent": 2,
+      "anonymous_users": 30,
+      "token_refresh": 150,
+      "sign_in_sign_ups": 30,
+      "token_verifications": 30
+    },
+    "email": {
+      "enabled": true,
+      "double_confirm_changes": true,
+      "enable_confirmations": true,
+      "secure_password_change": true,
+      "max_frequency": "60s",
+      "otp_length": 6,
+      "otp_expiry": 3600
+    }
+  },
+
+  "edge_runtime": {
+    "enabled": true,
+    "policy": "per_worker",
+    "deno_version": 2
+  },
+
+  // As funções conferem o login no próprio código (`_shared/http.ts`), porque a verificação do
+  // gateway só entende as chaves antigas do Supabase.
+  "functions": {
+    "daily-start": { "verify_jwt": false },
+    "submit-game": { "verify_jwt": false },
+    "match-create": { "verify_jwt": false },
+    "delete-account": { "verify_jwt": false }
+  },
+
+  // Não usados pelo jogo.
+  "storage": { "enabled": false },
+  "studio": { "enabled": false },
+  "analytics": { "enabled": false },
+  "local_smtp": { "enabled": true, "port": 54324 }
+}
