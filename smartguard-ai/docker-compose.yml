@@ -11,7 +11,7 @@ x-common: &common
 x-python: &python
   <<: *common
   image: smartguard/backend:${SMARTGUARD_VERSION:-local}
-  # A imagem é uma só. O serviço "init" a constrói e os outros usam a mesma.
+  # O serviço "init" constrói esta imagem e os outros usam a mesma. Só a análise de imagens tem a sua.
   pull_policy: never
   init: true
   read_only: true
@@ -20,7 +20,7 @@ x-python: &python
 
 x-backend: &backend
   <<: *python
-  environment:
+  environment: &env
     SMARTGUARD_SECRET_KEY: ${SMARTGUARD_SECRET_KEY:?Execute o instalador ou preencha SMARTGUARD_SECRET_KEY no arquivo .env}
     SMARTGUARD_SETUP_CODE: ${SMARTGUARD_SETUP_CODE:-}
     SMARTGUARD_DATABASE_URL: postgresql://smartguard:${POSTGRES_PASSWORD:?Preencha POSTGRES_PASSWORD no arquivo .env}@postgres:5432/smartguard
@@ -40,6 +40,7 @@ services:
     build:
       context: .
       dockerfile: docker/backend.Dockerfile
+      target: runtime
     restart: "no"
     command: ["python", "-m", "backend.cli", "init"]
     volumes: ["certs:/certs", "${SMARTGUARD_DATA_PATH:-data}:/data"]
@@ -92,6 +93,54 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  # Análise de imagens. Usa o processador que sobra: gravação, banco e painel vêm antes.
+  # Para usar placa de vídeo, ver docker-compose.nvidia.yml e docker-compose.intel.yml.
+  vision:
+    <<: *backend
+    image: smartguard/vision:${SMARTGUARD_VERSION:-local}
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      target: vision
+      args:
+        SMARTGUARD_MODELS: ${SMARTGUARD_MODELS:-yolo26n}
+    command: ["python", "-m", "backend.workers", "vision"]
+    environment:
+      <<: *env
+      SMARTGUARD_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+      SMARTGUARD_PROFILES: ${COMPOSE_PROFILES:-}
+    volumes:
+      - ${SMARTGUARD_DATA_PATH:-data}:/data
+      - ./config/frigate:/app/config/frigate:ro
+      - frigate:/frigate
+    cpu_shares: 256
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "vision"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Motor de análise alternativo, para quem tem um acelerador que só ele usa (Google Coral, Hailo) ou já o prefere.
+  # Para ligar: COMPOSE_PROFILES=frigate no arquivo .env, e depois escolha "Frigate" nos ajustes de cada câmera.
+  # Não abre portas: a tela e a gravação continuam sendo as do SmartGuard.
+  frigate:
+    <<: *common
+    profiles: [frigate]
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+    shm_size: ${SMARTGUARD_FRIGATE_SHM:-512mb}
+    stop_grace_period: 30s
+    environment:
+      FRIGATE_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+      TZ: ${SMARTGUARD_TIMEZONE:-America/Sao_Paulo}
+    volumes: ["frigate:/config"]
+    tmpfs: ["/tmp/cache:size=256m"]
+    networks: [core]
+    cpu_shares: 256
+    depends_on:
+      vision: { condition: service_healthy }
+      mqtt: { condition: service_started }
 
   # Procura câmeras. Usa a rede do host porque o multicast do ONVIF não entra na rede do Docker.
   # Não abre nenhuma porta: só atende pelo arquivo de socket no volume "run". Também não recebe
@@ -222,3 +271,4 @@ volumes:
   postgres:
   redis:
   mqtt:
+  frigate:

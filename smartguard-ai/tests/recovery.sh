@@ -42,7 +42,7 @@ check() {
 }
 
 all_healthy || { echo "A instalação precisa estar saudável antes do teste."; exit 2; }
-for scenario in ${SCENARIOS:-api monitor cameras discovery recorder redis postgres go2rtc mqtt web energia}; do
+for scenario in ${SCENARIOS:-api monitor cameras discovery recorder vision redis postgres go2rtc mqtt web energia}; do
   case $scenario in
     energia) check "queda de energia (tudo ao mesmo tempo)" crash $($COMPOSE ps --services | grep -v '^init$') ;;
     *) check "$scenario" crash "$scenario" ;;

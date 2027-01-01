@@ -18,11 +18,11 @@ O andamento de cada fase está em [ROADMAP.md](ROADMAP.md) e a instalação em [
 |---|---|---|
 | Processador | 4 núcleos Xeon 2,3 GHz | IA validada em CPU |
 | Memória | 15 GB | Suficiente para a pilha completa |
-| GPU | Nenhuma | Aceleração NVIDIA só pode ser validada na máquina final |
+| GPU | Nenhuma | Aceleração NVIDIA e Intel só podem ser validadas na máquina final |
 | Docker, Compose, FFmpeg | Disponíveis | Pilha real executada nos testes |
 | Câmera física | Nenhuma | Testes com vídeo real de vigilância retransmitido por RTSP, sempre identificado como simulação |
 | Contas de Telegram e WhatsApp | Nenhuma | Testes contra servidores locais que imitam as APIs oficiais, identificados como simulação |
-| Registro `ghcr.io` | Bloqueado | A imagem oficial do Frigate não pôde ser baixada aqui |
+| Registro `ghcr.io` | Bloqueado | O Frigate 0.18.4 não pôde ser executado aqui. A ponte foi testada com o Frigate 0.11.1, publicado no Docker Hub |
 
 ## 3. Visão geral
 
@@ -77,10 +77,11 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 | `go2rtc` | Conectar nas câmeras e redistribuir o vídeo | Não grava nem analisa |
 | `cameras` | Manter o go2rtc igual ao cadastro, vigiar a conexão e medir cada câmera | Não abre vídeo para as telas |
 | `recorder` | Gravar, montar clipes, aplicar retenção, proteger o disco | Não decide o que é suspeito |
-| `vision` | Decodificar, detectar objetos e rastrear | Não interpreta comportamento |
+| `vision` | Abrir o vídeo, detectar objetos, rastrear e guardar quem passou. Também recebe as detecções do Frigate | Não interpreta comportamento |
+| `frigate` (opcional) | Detectar e rastrear nas câmeras que o escolherem | Não grava, não guarda fotos e não abre portas |
 | `engine` | Zonas, comportamento, risco e incidentes | Não lê vídeo |
 | `notifier` | Entregar alertas e repetir em caso de falha | Não decide o que alertar além das regras salvas |
-| `integrations` | MQTT, Home Assistant, sensores e Frigate | Não altera incidentes diretamente |
+| `integrations` | MQTT, Home Assistant e sensores | Não altera incidentes diretamente |
 | `monitor` | Medir o servidor e vigiar os serviços | Não reinicia nada à força |
 | `discovery` | Procurar equipamentos na rede e consultar por ONVIF | Só procura quando solicitado. Não acessa banco nem Redis |
 | `api` | Regras de acesso, configuração e consultas | Nunca processa vídeo |
@@ -90,8 +91,8 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 
 **Do movimento ao alerta**
 
-1. `vision` lê o stream secundário, detecta com YOLO e associa as detecções com ByteTrack.
-2. Cada atualização de rastro vai para um Redis Stream. O quadro é descartado depois da análise.
+1. `vision` lê o stream secundário, detecta com YOLO e associa as detecções com ByteTrack (seção 6.11).
+2. Cada atualização de rastro vai para um Redis Stream. A imagem é descartada depois da análise. Ficam uma foto pequena de quem passou e o trajeto.
 3. `engine` aplica as zonas, mede permanência, passagens, direção e velocidade, e gera **eventos comportamentais**.
 4. O motor de risco agrupa eventos relacionados em um **incidente**, calcula a nota de 0 a 100 e guarda a explicação.
 5. `engine` cria o pedido de evidência na tabela `clips` e o `recorder` monta o MP4 com pré e pós-gravação, a foto e a miniatura.
@@ -104,6 +105,8 @@ O navegador nunca fala com a câmera nem com a API do go2rtc diretamente. Ele ab
 
 O vídeo chega em pedaços de MP4, sem recodificar, e é montado pelo próprio navegador (Media Source). Não há WebRTC, portanto nenhuma porta extra fica aberta e o vídeo funciona pela mesma conexão HTTPS, inclusive em VPN. Se o navegador não abre o formato da câmera (H.265 em alguns aparelhos), o painel usa o outro stream e, em último caso, uma foto a cada 10 segundos, sempre avisando.
 
+O go2rtc não informa a duração do vídeo, e o Chrome entende isso como "mostre cada imagem assim que chegar", sem reserva nenhuma: com o computador ocupado, a imagem avançava aos saltos. O painel declara uma duração na abertura (`keepReserve`, em `lib/live-player.ts`) e o navegador volta a manter cerca de 4 imagens de reserva.
+
 **Gravação e reprodução**
 
 1. `recorder` mantém um FFmpeg por câmera, que lê do go2rtc e copia o vídeo em pedaços de cerca de 10 segundos. Cada quadro vai para o arquivo na hora.
@@ -112,6 +115,10 @@ O vídeo chega em pedaços de MP4, sem recodificar, e é montado pelo próprio n
 4. Um vídeo salvo é uma linha na tabela `clips`. O `recorder` espera o fim do período, junta os pedaços sem recodificar e registra o que faltou. Um pedido interrompido é retomado.
 
 O horário de cada quadro é o da chegada no servidor. Câmeras com relógio errado ou que atrasa não desorganizam a linha do tempo, e várias câmeras ficam no mesmo relógio.
+
+**Caixas sobre o vídeo ao vivo**
+
+O vídeo e as detecções chegam ao navegador por caminhos diferentes, com atrasos diferentes. Cada detecção leva o horário da imagem em que foi feita, o navegador descobre o horário do quadro que está na tela e desenha a posição daquele instante. O erro medido ficou entre 2% e 6% da largura da caixa. As caixas só são enviadas a quem está com a câmera aberta. Com a rede lenta, elas são descartadas antes dos outros avisos.
 
 **Situação das câmeras**
 
@@ -126,8 +133,16 @@ Muitas câmeras e DVRs aceitam poucas conexões simultâneas. Com um hub, a câm
 A especificação pede Frigate **e** YOLO + ByteTrack + FFmpeg próprios. Os dois conjuntos fazem o mesmo trabalho, e ligar ambos na mesma câmera duplicaria carga e responsabilidade. A decisão:
 
 - O **motor nativo** é o padrão. A análise de comportamento precisa da trajetória quadro a quadro, e o Frigate publica apenas atualizações significativas de cada objeto. Além disso, incluir câmeras pelo painel exigiria reescrever a configuração do Frigate, com risco de interromper gravações.
-- O **Frigate** é um motor opcional para quem já o utiliza: o SmartGuard gera a configuração, consome os eventos por MQTT e aplica o mesmo motor de risco e alertas.
+- O **Frigate** é um motor opcional, para quem tem um acelerador que só ele usa ou já o prefere. O SmartGuard escreve a configuração das câmeras, recebe os eventos por MQTT e guarda tudo no mesmo histórico, com as mesmas telas.
 - Cada câmera usa **um** motor, nunca os dois.
+
+Como a ponte funciona:
+
+1. A parte que depende do equipamento fica em `config/frigate/base.yml`, que a pessoa pode editar. Câmeras, objetos e MQTT são escritos pelo SmartGuard a partir do cadastro.
+2. Quando o cadastro muda, o Frigate recebe o pedido de reinício pelo MQTT. Se ele perdeu o pedido, o tempo ligado informado por ele mostra isso, e o pedido é repetido.
+3. O número de cada objeto é calculado a partir do identificador do Frigate. Reiniciar qualquer um dos dois não duplica passagens.
+4. Entre duas notícias, a posição de quem anda é desconhecida: a caixa aparece tracejada por 3 segundos e some, em vez de ficar em um lugar onde a pessoa não está mais.
+5. Gravação, fotos e mosaico do Frigate ficam desligados, e ele não publica portas. Assim só existe um prazo de guarda e uma tela de acesso.
 
 ### 6.3 Gravação contínua em MPEG-TS e eventos em MP4
 O MP4 comum se perde se a energia cair antes do fechamento do arquivo. O MPEG-TS continua legível até o último quadro escrito. Por isso a gravação contínua usa segmentos `.ts` curtos, sem recodificar, e os clipes de evento e exportações saem em MP4, que abre em qualquer celular.
@@ -144,6 +159,8 @@ O cookie é `HttpOnly` e `SameSite=Strict`, então um script malicioso não cons
 O `vision` carrega modelos ONNX descritos por um manifesto (família, tamanho, classes e licença). Isso permite usar CPU, NVIDIA (CUDA) ou Intel (OpenVINO) com o mesmo código e trocar de modelo sem programar.
 
 **Licença:** os modelos da Ultralytics (YOLOv8, YOLO11, YOLO26) são AGPL-3.0. Uso próprio é livre. Distribuir o produto com código fechado exige licença comercial deles ou um modelo de licença permissiva, que o manifesto também aceita.
+
+O modelo não fica no repositório. Ele é convertido e conferido durante a instalação, e a soma do arquivo é verificada a cada início. Detalhes, precisão medida e troca de modelo: [models/README.md](../models/README.md).
 
 ### 6.7 Reconhecimento de ações tem estado de validação
 Escalar um muro ou mexer em uma fechadura não é visível para um detector de objetos. Esses eventos vêm de um módulo próprio, com estado `experimental` até haver validação com vídeos da instalação. Um evento experimental nunca gera incidente crítico sozinho e aparece identificado na tela.
@@ -164,13 +181,24 @@ As regras, em ordem:
 
 Os percentuais podem ser mudados no painel. Vídeos salvos nunca são apagados para abrir espaço.
 
+### 6.11 Como a análise aguenta muitas câmeras
+
+1. **Um processo de vídeo por câmera**, que abre o stream secundário e entrega só as imagens pedidas (5 por segundo).
+2. **A IA olha só o que mudou.** Uma comparação barata diz se algo novo se moveu. Movimento que se repete no mesmo lugar, como folhas e o relógio da câmera, é aprendido e deixa de contar. Mesmo sem mudança, a cena é conferida de tempos em tempos: 1 s com pessoas, 3 s com outros objetos, 5 s vazia.
+3. **Uma fila de uma imagem por câmera.** Se o computador não dá conta, a imagem velha é trocada pela nova. O atraso não cresce, e o painel avisa que menos imagens estão sendo analisadas.
+4. **Gravar tem prioridade.** O gravador recebe 16 vezes mais preferência de processador do que a análise. Com a IA no limite em 12 câmeras, nenhuma imagem deixou de ser gravada.
+
+**Rastreamento.** ByteTrack associa cada detecção ao objeto da imagem anterior, inclusive as de baixa certeza, o que mantém o número de quem passa atrás de um poste. Velocidade e distância usam a altura das pessoas como régua: o sistema aprende, em cada câmera, o tamanho que uma pessoa tem em cada altura da imagem.
+
+**Animais** só contam depois de sair do lugar mais do que o próprio tamanho, porque sacos e pedras na grama são confundidos com eles.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |
 |---|---|
 | Acesso | `users`, `sessions`, `audit_logs` |
 | Configuração | `settings`, `environments`, `devices`, `cameras`, `zones`, `privacy_masks` |
-| Percepção | `tracks`, `detections` |
+| Percepção | `tracks` (quem passou, com trajeto), `track_hours` (contagem por hora, sem imagens) |
 | Decisão | `behavior_events`, `incidents`, `risk_history`, `risk_rules` |
 | Evidência | `recordings`, `recording_locks`, `clips`, `storage_purges` |
 | Comunicação | `notification_rules`, `notifications`, `integrations` |
@@ -184,7 +212,10 @@ Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre 
 |---|---|---|
 | `sg:events` | pub/sub | Avisos para o painel: `{type, ts, data}` |
 | `sg:cameras` | hash | Situação de cada câmera, renovada pelo serviço `cameras`. Sem renovação por 60 s vira "sem informação" |
-| `sg:tracks` | stream | Rastros produzidos pelo `vision` |
+| `sg:tracks` | stream | Uma mensagem por imagem analisada com alguém em cena: câmera, horário da imagem e, para cada objeto, número, tipo, certeza, posição, velocidade e tempo parado |
+| `sg:vision` | hash | Situação da análise de cada câmera, com a mesma regra de validade |
+| `sg:vision:engine` | chave com validade | Modelo, equipamento, capacidade em uso e situação do Frigate |
+| `sg:vision:ground` | hash | O que cada câmera aprendeu sobre o tamanho das pessoas |
 | `sg:recorder` | hash | Situação da gravação de cada câmera, com a mesma regra de validade |
 | `sg:storage` | chave com validade | Ocupação do disco e motivo do aviso |
 | `sg:heartbeat:<serviço>` | chave com validade | Sinal de vida de cada processo |
@@ -209,7 +240,8 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 |---|---|
 | Câmera desconecta | go2rtc e recorder tentam de novo com espera progressiva. O monitor registra e avisa |
 | `recorder` cai | Reinicia sozinho e recupera o arquivo que estava aberto. Perda medida: até 3 s |
-| `vision` cai | Gravação contínua segue. O contêiner reinicia sozinho |
+| `vision` cai | Gravação contínua segue. O contêiner reinicia sozinho, e quem estava em cena é encerrado no último horário visto |
+| Frigate cai | As câmeras dele ficam sem análise, com aviso. As outras não são afetadas |
 | Redis reinicia | Processos reconectam. Avisos em trânsito podem se perder, incidentes gravados não |
 | PostgreSQL reinicia | Gravação segue em disco, sem perda. O índice é atualizado na volta e conferido com os arquivos uma vez por dia |
 | Internet cai | Notificações ficam na fila e saem quando a conexão volta |
@@ -218,7 +250,8 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 
 ## 11. Privacidade e LGPD
 
-- Rastros usam número temporário, sem vínculo com a identidade da pessoa.
+- Rastros usam número temporário, sem vínculo com a identidade da pessoa. Quem sai e volta recebe outro.
+- As fotos e os trajetos de quem passou vencem em 30 dias, ou no prazo escolhido. A contagem por hora não tem imagem nem trajeto e fica por cerca de 2 anos.
 - Não há reconhecimento facial.
 - Retenção configurável por câmera, com exclusão automática.
 - Máscara de áreas privadas, controle de acesso por perfil e registro de quem viu ou exportou gravações.

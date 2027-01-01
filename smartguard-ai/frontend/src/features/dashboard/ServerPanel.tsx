@@ -41,7 +41,7 @@ function Measures({ metrics }: { metrics: Metrics }) {
         detail={`${bytes(memory.used, 1024)} de ${bytes(memory.total, 1024)}`}
       />
       {gpus.length === 0 ? (
-        <Measure label="Placa de vídeo" value="Não há" detail="A análise vai usar o processador" />
+        <Measure label="Placa de vídeo" value="Não há" detail="A análise usa o processador" />
       ) : (
         gpus.map((gpu) => (
           <Measure

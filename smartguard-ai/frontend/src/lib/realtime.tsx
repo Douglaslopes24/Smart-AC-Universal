@@ -9,6 +9,8 @@ interface Realtime {
   connection: Connection
   /** Recebe um tipo de aviso ("system.metrics") ou uma família inteira ("camera."). */
   subscribe: (type: string, listener: Listener) => () => void
+  /** Pede as posições de quem está em cena em uma câmera. São muitas por segundo: só vêm para quem está olhando. */
+  watch: (cameraId: string) => () => void
 }
 
 const Context = createContext<Realtime | null>(null)
@@ -19,9 +21,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const { reload } = useSession()
   const [connection, setConnection] = useState<Connection>('connecting')
   const listeners = useRef(new Map<string, Set<Listener>>())
+  const watched = useRef(new Map<string, number>())
+  const sendWatched = useRef(() => {})
 
   useEffect(() => {
     let socket: WebSocket | undefined
+    sendWatched.current = () => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ watch: [...watched.current.keys()] }))
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     let attempts = 0
     let stopped = false
@@ -36,6 +43,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         // Avisos perdidos durante a queda são recuperados lendo tudo de novo.
         if (everOpened) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
         everOpened = true
+        if (watched.current.size) sendWatched.current()
       }
       socket.onmessage = (event) => {
         const message = JSON.parse(event.data)
@@ -84,6 +92,19 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         return () => {
           group.delete(listener)
           if (!group.size) listeners.current.delete(type)
+        }
+      },
+      watch(cameraId) {
+        const list = watched.current
+        list.set(cameraId, (list.get(cameraId) ?? 0) + 1)
+        if (list.get(cameraId) === 1) sendWatched.current()
+        return () => {
+          const left = (list.get(cameraId) ?? 1) - 1
+          if (left) list.set(cameraId, left)
+          else {
+            list.delete(cameraId)
+            sendWatched.current()
+          }
         }
       },
     }),

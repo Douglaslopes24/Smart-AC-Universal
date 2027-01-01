@@ -25,6 +25,8 @@ class StreamInfo:
     fps: float | None
     kbps: int | None
     audio: str | None = None
+    # Quantas imagens chegam antes da sua vez ("quadros B"). Câmera de segurança não deveria usar: dá atraso.
+    reorder: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -53,7 +55,8 @@ def parse_measurement(raw: bytes) -> StreamInfo | None:
     if len(times) >= 8 and (span := times[-1] - times[0]) > 0.5:
         fps = round((len(times) - 1) / span, 1)
         kbps = round(sum(int(p.get("size", 0)) for p in packets) * 8 / span / 1000)
-    return StreamInfo(video["codec_name"], int(video["width"]), int(video["height"]), fps, kbps, audio)
+    reorder = int(video.get("has_b_frames") or 0)
+    return StreamInfo(video["codec_name"], int(video["width"]), int(video["height"]), fps, kbps, audio, reorder)
 
 
 async def measure(rtsp_base: str, name: str, seconds: float = 4) -> StreamInfo:
@@ -62,7 +65,7 @@ async def measure(rtsp_base: str, name: str, seconds: float = 4) -> StreamInfo:
         code, out, err = await run(
             "ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-timeout", "10000000",
             "-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate"
-            ":packet=stream_index,pts_time,size",
+            ",has_b_frames:packet=stream_index,pts_time,size",
             "-read_intervals", f"%+{seconds}", "-of", "json", f"{rtsp_base}/{name}",
             seconds=seconds + 14,
         )  # fmt: skip

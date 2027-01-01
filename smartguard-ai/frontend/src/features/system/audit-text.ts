@@ -50,6 +50,8 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} excluiu o ambiente ${name}`
     case 'camera.recording_updated':
       return `${who} mudou a gravação da câmera ${name}`
+    case 'camera.detection_updated':
+      return `${who} mudou a análise de imagens da câmera ${name}`
     case 'recording.viewed':
       return `${who} assistiu a gravações da câmera ${name}`
     case 'recording.locked':

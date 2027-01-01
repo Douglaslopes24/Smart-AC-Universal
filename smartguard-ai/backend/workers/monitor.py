@@ -29,6 +29,7 @@ LABELS = {
     "go2rtc": "Central de vídeo",
     "cameras": "Vigia das câmeras",
     "recorder": "Gravador",
+    "vision": "Análise de imagens",
     "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }

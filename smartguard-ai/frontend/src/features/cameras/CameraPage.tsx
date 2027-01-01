@@ -1,11 +1,14 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Bookmark, Camera as CameraIcon, History, Maximize, Minimize, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
+import {
+  ArrowLeft, Bookmark, Camera as CameraIcon, History, Maximize, Minimize, ScanSearch, SlidersHorizontal, Volume2, VolumeX,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, Empty, IconButton, LoadError, Loading, Panel, useToast } from '@/components/ui'
 import { api, errorMessage } from '@/lib/api'
 import { useCameras, useEnvironments } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
+import { useDetection } from '@/lib/detection'
 import { dateTime } from '@/lib/format'
 import { useFullscreen } from '@/lib/fullscreen'
 import { takePhoto } from '@/lib/photo'
@@ -15,6 +18,10 @@ import type { Camera, CameraStatusEvent, Clip, Page, RecordingStatus, StreamKind
 import { RecordingLabel } from '../recordings/RecordingLabel'
 import { CameraStatusLabel, describeStream, SimulationBadge } from './camera-status'
 import { LiveVideo } from './LiveVideo'
+import { NowPanel } from './NowPanel'
+import { TrackOverlay } from './TrackOverlay'
+
+const BOXES_KEY = 'sg-caixas'
 
 const quality: { value: StreamKind; label: string }[] = [
   { value: 'main', label: 'Melhor imagem' },
@@ -98,6 +105,8 @@ export function CameraPage() {
   const [muted, setMuted] = useState(true)
   const camera = cameras.data?.find((item) => item.id === id)
   const recording = useRecordingStatus().of(id)
+  const analysis = useDetection().of(id)
+  const [boxes, setBoxes] = useState(() => localStorage.getItem(BOXES_KEY) !== 'nao')
   const moment = useMutation({
     mutationFn: () => api.post<Clip>('/clips', { camera_id: id, at: new Date().toISOString() }),
     onSuccess: (clip) => {
@@ -119,6 +128,11 @@ export function CameraPage() {
       <Empty icon={CameraIcon} title="Esta câmera não existe mais" action={<Link to="/cameras">Ver todas as câmeras</Link>} />
     )
   const place = environments.data?.find((item) => item.id === camera.environment_id)?.name
+  const analysed = camera.enabled && analysis !== undefined && analysis.state !== 'off'
+  const toggleBoxes = () => {
+    localStorage.setItem(BOXES_KEY, boxes ? 'nao' : 'sim')
+    setBoxes(!boxes)
+  }
 
   return (
     <>
@@ -160,6 +174,7 @@ export function CameraPage() {
               onAudio={setHasAudio}
               className={fullscreen.active ? 'h-dvh' : 'aspect-video max-h-[78dvh] w-full'}
             />
+            {analysed && boxes && <TrackOverlay key={`caixas-${camera.id}`} cameraId={camera.id} video={video} />}
             {fullscreen.active && (
               <Button icon={Minimize} small onClick={fullscreen.toggle} className="absolute top-3 right-3 opacity-60 hover:opacity-100">
                 Sair da tela cheia
@@ -186,6 +201,11 @@ export function CameraPage() {
               </div>
             )}
             <div className="ml-auto flex flex-wrap gap-2">
+              {analysed && (
+                <Button icon={ScanSearch} aria-pressed={boxes} onClick={toggleBoxes}>
+                  {boxes ? 'Esconder detecções' : 'Mostrar detecções'}
+                </Button>
+              )}
               {hasAudio && (
                 <Button icon={muted ? VolumeX : Volume2} aria-pressed={!muted} onClick={() => setMuted((value) => !value)}>
                   {muted ? 'Ouvir' : 'Silenciar'}
@@ -218,6 +238,7 @@ export function CameraPage() {
           </div>
         </div>
         <div className="grid gap-4">
+          {camera.enabled && <NowPanel cameraId={camera.id} />}
           <Details camera={camera} place={place} recording={recording} />
           <ConnectionHistory id={camera.id} />
         </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import { useLive } from './realtime'
+import { every, patch } from './refresh'
 import type { Camera, Clip, RecordingStatus, RecordingStatuses, RecordingTimeline, StorageStatus } from './types'
 import { usePages } from './use-pages'
 import { dayBounds, dayOf } from './zoned'
@@ -17,11 +18,11 @@ export function useRecordingStatus(enabled = true) {
   const query = useQuery({
     queryKey: STATUS_KEY,
     queryFn: () => api.get<RecordingStatuses>('/recordings/status'),
-    refetchInterval: 20_000,
+    refetchInterval: every(20_000),
     enabled,
   })
   useLive<{ id: string } & RecordingStatus>('recording.status', ({ id, ...status }) => {
-    client.setQueryData<RecordingStatuses>(STATUS_KEY, (old) => old && { ...old, cameras: { ...old.cameras, [id]: status } })
+    patch<RecordingStatuses>(client, STATUS_KEY, (old) => ({ ...old, cameras: { ...old.cameras, [id]: status } }))
   })
   const of = (id: string): RecordingStatus | undefined => query.data && (query.data.cameras[id] ?? query.data.unknown)
   return { ...query, of }

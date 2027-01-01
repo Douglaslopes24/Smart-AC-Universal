@@ -23,6 +23,7 @@ from backend.api.routers import (
     recordings,
     setup,
     system,
+    tracks,
     users,
 )
 from backend.auth import setup as first_run
@@ -48,7 +49,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.hub = websocket.Hub(app.state.bus)
         app.state.snapshots = cameras.SnapshotCache()
         heartbeat = Heartbeat("api", app.state.redis, watchdog=settings.environment == "production")
-        tasks = [asyncio.create_task(app.state.hub.run()), asyncio.create_task(heartbeat.run())]
+        tasks = [
+            asyncio.create_task(job)
+            for job in (app.state.hub.run(), app.state.hub.follow_tracks(), heartbeat.run())
+        ]
         async with app.state.db.session() as session:
             await first_run.prepare(session, app.state.redis, settings)
         logger.info("API pronta, versão %s", __version__)
@@ -95,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     for module in (
-        health, setup, auth, users, system, environments, devices, cameras, live, recordings, clips,
+        health, setup, auth, users, system, environments, devices, cameras, live, recordings, clips, tracks,
     ):  # fmt: skip
         app.include_router(module.router)
     app.include_router(websocket.router)

@@ -4,9 +4,10 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Button, Empty, LoadError, Loading, PageHeader, Status } from '@/components/ui'
 import { countByState, groupCameras, useCameras, useEnvironments } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
+import { describeCounts, groups, sumGroup, useDetection } from '@/lib/detection'
 import { useFullscreen } from '@/lib/fullscreen'
 import { useCan } from '@/lib/session'
-import type { Camera, StreamKind } from '@/lib/types'
+import type { Camera, Counts, StreamKind } from '@/lib/types'
 import { AddCameraLink } from './AddCameraLink'
 import { SimulationBadge } from './camera-status'
 import { LiveVideo } from './LiveVideo'
@@ -15,7 +16,24 @@ const COLUMNS_KEY = 'sg-colunas'
 const ALL = 'todas'
 const NONE = 'sem-ambiente'
 
-function Tile({ camera, place, stream }: { camera: Camera; place?: string; stream: StreamKind }) {
+/** Quantas pessoas e veículos há agora na imagem. */
+function Seen({ counts }: { counts: Counts }) {
+  const shown = groups.map(({ key, icon }) => ({ key, icon, count: sumGroup(counts, key) })).filter(({ count }) => count > 0)
+  if (!shown.length) return null
+  return (
+    <p className="pointer-events-none absolute top-2 left-2 flex gap-2.5 rounded-full bg-black/70 px-2.5 py-1 text-sm font-semibold text-white">
+      <span className="sr-only">{describeCounts(counts)}</span>
+      {shown.map(({ key, icon: Icon, count }) => (
+        <span key={key} aria-hidden className="flex items-center gap-1 tabular-nums">
+          <Icon className="size-4" />
+          {count}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+function Tile({ camera, place, stream, counts }: { camera: Camera; place?: string; stream: StreamKind; counts?: Counts }) {
   return (
     <article className="relative min-h-0 overflow-hidden rounded-card border border-line bg-black focus-within:border-lens">
       <LiveVideo camera={camera} stream={stream} small className="aspect-video h-full w-full" />
@@ -26,6 +44,7 @@ function Tile({ camera, place, stream }: { camera: Camera; place?: string; strea
         </p>
         {camera.is_simulation && <SimulationBadge className="shrink-0" />}
       </div>
+      {counts && camera.status.status === 'online' && <Seen counts={counts} />}
       <Link to={`/cameras/${camera.id}`} className="absolute inset-0" aria-label={`Abrir ${camera.name}`} />
     </article>
   )
@@ -38,6 +57,7 @@ export function CamerasPage() {
   const can = useCan()
   const cameras = useCameras()
   const environments = useEnvironments()
+  const detection = useDetection()
   const [params, setParams] = useSearchParams()
   const [columns, setColumns] = useState(() => localStorage.getItem(COLUMNS_KEY) ?? 'auto')
   const wall = useRef<HTMLDivElement>(null)
@@ -148,7 +168,13 @@ export function CamerasPage() {
           >
             {shown.map(({ camera, place }) => (
               // Uma câmera sozinha ocupa a tela toda: vale usar a melhor imagem.
-              <Tile key={camera.id} camera={camera} place={place} stream={shown.length === 1 ? 'main' : 'sub'} />
+              <Tile
+                key={camera.id}
+                camera={camera}
+                place={place}
+                stream={shown.length === 1 ? 'main' : 'sub'}
+                counts={detection.of(camera.id)?.counts}
+              />
             ))}
             {fullscreen.active && (
               <Button icon={Minimize} small onClick={fullscreen.toggle} className="fixed top-3 right-3 z-10 opacity-60 hover:opacity-100">

@@ -22,7 +22,9 @@ const CameraPage = lazy(() => import('@/features/cameras/CameraPage').then((m) =
 const RecordingsLayout = lazy(() => import('@/features/recordings/RecordingsLayout').then((m) => ({ default: m.RecordingsLayout })))
 const ReplayPage = lazy(() => import('@/features/recordings/ReplayPage').then((m) => ({ default: m.ReplayPage })))
 const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) => ({ default: m.ClipsPage })))
+const AnalysisPage = lazy(() => import('@/features/analysis/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
 const StorageSection = lazy(() => import('@/features/settings/StorageSection').then((m) => ({ default: m.StorageSection })))
+const DetectionSection = lazy(() => import('@/features/settings/DetectionSection').then((m) => ({ default: m.DetectionSection })))
 const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
 const AddCameraPage = lazy(() => import('@/features/settings/cameras/AddCameraPage').then((m) => ({ default: m.AddCameraPage })))
 const EditCameraPage = lazy(() => import('@/features/settings/cameras/EditCameraPage').then((m) => ({ default: m.EditCameraPage })))
@@ -63,6 +65,7 @@ const router = createBrowserRouter([
               { path: 'salvos', element: <ClipsPage /> },
             ],
           },
+          { path: 'analise', element: <AnalysisPage /> },
           { path: 'sistema', element: <SystemPage /> },
           {
             path: 'configuracoes',
@@ -72,6 +75,7 @@ const router = createBrowserRouter([
               { path: 'cameras', element: <CamerasSection /> },
               { path: 'cameras/nova', element: <AddCameraPage /> },
               { path: 'cameras/:id', element: <EditCameraPage /> },
+              { path: 'ia', element: <DetectionSection /> },
               { path: 'armazenamento', element: <StorageSection /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },

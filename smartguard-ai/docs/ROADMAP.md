@@ -19,7 +19,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | 1 | Infraestrutura, Docker, banco e backend | **Concluída** |
 | 2 | Câmeras, RTSP, ONVIF e visualização | **Concluída com vídeo simulado** |
 | 3 | Gravação contínua e de eventos | **Concluída com vídeo simulado** |
-| 4 | Detecção e rastreamento | Pendente |
+| 4 | Detecção e rastreamento | **Concluída com vídeo real de vigilância, sem placa de vídeo** |
 | 5 | Zonas inteligentes e comportamento | Pendente |
 | 6 | Fogo, fumaça e água | Pendente |
 | 7 | Motor de risco e incidentes | Pendente |
@@ -78,7 +78,7 @@ Não havia câmera nem gravador reais neste ambiente. Os testes usaram um vídeo
 | Acesso ao vídeo protegido | Testado | Sem sessão, sem permissão ou vindo de outro site: recusado |
 | Simulador incluído | Testado | `docker compose --profile simulacao up -d`, com selo "Simulação" no painel |
 | Vídeo H.265 no navegador | Pronto, falta validar | Depende do aparelho. Sem suporte, o painel troca de stream ou mostra fotos |
-| Configuração de IA por câmera | Pendente | Entra na fase 4, junto com a análise |
+| Configuração de IA por câmera | Testado | Feita na fase 4 |
 
 Testes: 104 no backend, 17 no painel, 11 de ponta a ponta no navegador e 10 cenários de queda.
 
@@ -112,3 +112,36 @@ Testes: 180 no backend, 35 no painel, 19 de ponta a ponta no navegador e 11 cen�
 - Um vídeo salvo começa no quadro-chave anterior ao horário pedido. A margem antes do evento pode ficar maior, no máximo pelo intervalo entre quadros-chave da câmera.
 - MJPEG é convertido para H.264, o que gasta processador. Prefira H.264 ou H.265 na câmera.
 - Nem todo navegador abre H.265. A gravação é feita do mesmo jeito e pode ser baixada em MP4.
+
+## Fase 4: detecção e rastreamento
+
+Provas feitas com vídeos reais de vigilância de acervos públicos (PETS 2009 e MEVA), com fotos do conjunto COCO e com 11 câmeras simuladas ao mesmo tempo. **Falta validar com câmeras físicas**, à noite, com chuva e em placas de vídeo.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Detecção de pessoas com YOLO | Testado | 1.000 fotos públicas: precisão 52,0 no sistema e 52,2 no modelo original (mAP 50-95) |
+| Veículos, motos, bicicletas, animais, bolsas e malas | Testado | As mesmas fotos, 15 tipos de objeto: 42,8 no sistema e 44,1 no modelo original |
+| Rastreamento com ByteTrack | Testado | Cruzamento movimentado do PETS 2009, com 80 segundos: 25 trajetos. Quem fica muito tempo escondido recebe outro número |
+| Trajeto, direção e velocidade aproximada | Testado | Pessoas andando: mediana de 1,0 m/s no MEVA e 1,4 m/s no PETS. 2% das medidas acima de 3 m/s |
+| Tempo em cena e tempo parado | Testado | Teste automático com objetos parados, andando e escondidos |
+| Histórico no banco, com foto e trajeto | Testado | Reinício no meio da cena: nada duplicado e ninguém preso como "em cena" |
+| Caixas sobre o vídeo ao vivo | Testado | Posição comparada com a imagem do navegador: erro de 2% a 6% da largura da caixa |
+| Página Análise: por hora, por dia e por câmera | Testado | Navegador real, com foto, trajeto e o vídeo de cada passagem |
+| Pessoas na linha do tempo das gravações | Testado | Marcas e salto de pessoa em pessoa |
+| Ajustes por câmera e gerais | Testado | Valem em segundos, sem reiniciar. O painel mostra o desempenho de cada câmera |
+| IA separada da API e da gravação | Testado | 12 câmeras com a IA em 100%: nenhuma imagem deixou de ser gravada |
+| Desempenho medido por câmera | Testado | 11 câmeras movimentadas em 4 núcleos: 4,9 de 5 imagens por segundo, 40 a 60 ms cada |
+| Processador antigo, sem AVX2 | Simulado | Mesmos resultados em um processador emulado sem AVX |
+| Placa NVIDIA e placa Intel | Pronto, falta validar | Sem placa neste ambiente. Sem ela, o sistema volta ao processador e avisa |
+| Modelos maiores (`yolo26s`, `yolo26m`) | Pronto, falta validar | O endereço de download estava bloqueado |
+| Frigate como motor alternativo | Parcial | Ponte testada com o Frigate 0.11.1 de verdade. Configuração aceita pelo validador do 0.18.4, que **falta executar** |
+
+Testes: 351 no backend (9 deles com o modelo real), 63 no painel, 24 de ponta a ponta no navegador e 12 cenários de queda. Queda de tudo ao mesmo tempo: 20 s.
+
+### Limites conhecidos
+
+- **Quem está longe pode não ser visto.** Em fotos isoladas do COCO, onde muita gente está atrás de outras, o ajuste normal achou 84% das pessoas com mais de 1/4 da altura da imagem, 49% das que tinham de 1/6 a 1/4 e cerca de 20% das que tinham de 1/18 a 1/9. Em vídeo há várias chances por segundo e o acerto é maior: no MEVA, com pessoas muito longe, o sistema achou 70% do tempo anotado à mão, e 91% no ajuste *Detalhada*.
+- **Passagens não são pessoas.** Quem sai e volta, ou fica muito tempo escondido, é contado de novo.
+- **Velocidade e distância são estimativas.** Dependem de a câmera ver pessoas inteiras por algum tempo.
+- **Animais** só aparecem depois que se movem. Um animal que nunca sai do lugar não é contado.
+- O desempenho foi medido em um servidor Xeon. Em um mini PC comum o número será outro: o painel mostra o real.

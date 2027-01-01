@@ -113,6 +113,8 @@ export interface StreamInfo {
   fps: number | null
   kbps: number | null
   audio: string | null
+  /** Quantas imagens chegam fora de ordem ("quadros B"). Ausente em medidas antigas. */
+  reorder?: number
 }
 
 export interface CameraStatus {
@@ -320,4 +322,134 @@ export interface RecordingTimeline {
   spans: Period[]
   locks: RecordingLock[]
   clips: ClipMark[]
+}
+
+// ---------------------------------------------------------------- análise de imagens
+
+export type ObjectGroup = 'person' | 'vehicle' | 'motorcycle' | 'bicycle' | 'animal' | 'object'
+export type DetectionState = 'active' | 'late' | 'starting' | 'waiting' | 'off' | 'error' | 'unknown'
+
+/** Quantos objetos de cada tipo, por exemplo ``{ person: 2, car: 1 }``. */
+export type Counts = Record<string, number>
+
+export interface CameraAnalysis {
+  state: DetectionState
+  since: string | null
+  detail: string | null
+  /** Imagens recebidas e imagens analisadas pela IA, por segundo. */
+  fps: number | null
+  analysed: number | null
+  /** Tempo de cada análise, em milissegundos. */
+  ms: number | null
+  counts: Counts
+}
+
+export interface AnalysisEngine {
+  enabled: boolean
+  problem: string | null
+  warning: string | null
+  model: string | null
+  device: 'cpu' | 'intel' | 'nvidia' | null
+  library: string | null
+  workers: number | null
+  /** Parte ocupada da capacidade de análise, de 0 a 1. */
+  load: number | null
+  at: string
+  models: { name: string; title: string; license: string }[]
+  /** ``null`` quando o Frigate não faz parte da instalação. */
+  frigate: { online: boolean; version: string | null } | null
+}
+
+export interface AnalysisStatus {
+  /** ``null`` quando o serviço de análise está parado. */
+  engine: AnalysisEngine | null
+  cameras: Record<string, CameraAnalysis>
+  unknown: CameraAnalysis
+}
+
+/** Objeto em cena agora. Posições entre 0 e 1: canto superior esquerdo, largura e altura. */
+export interface SeenTrack {
+  id: string
+  /** Número temporário. Não identifica ninguém. */
+  n: number
+  kind: string
+  score: number
+  box: [number, number, number, number]
+  /** Falso quando a posição é prevista, porque algo passou na frente. */
+  seen: boolean
+  since: number
+  speed: number
+  still: number
+}
+
+export interface TrackFrame {
+  camera: string
+  at: number
+  /** Idade da imagem ao sair do servidor, em milissegundos. */
+  age: number
+  tracks: SeenTrack[]
+  ended: string[]
+}
+
+export interface Passage extends Period {
+  id: string
+  camera_id: string
+  engine: 'native' | 'frigate'
+  number: number
+  kind: string
+  score: number
+  active: boolean
+  still_ms: number
+  /** Metros, aproximados. */
+  moved: number
+  distance: number
+  /** Metros por segundo, aproximados. */
+  top_speed: number
+  /** Graus: 0 é a direita da imagem e 90 é em direção à câmera. */
+  heading: number | null
+  photo: boolean
+}
+
+export interface PassageDetail extends Passage {
+  path: [number, number, number, number, number][]
+}
+
+export interface PassageMark extends Period {
+  group: ObjectGroup
+  count: number
+}
+
+export interface PassagesToday {
+  since: string
+  total: Counts
+  cameras: Record<string, Counts>
+}
+
+interface Movement {
+  kind: string
+  passages: number
+  peak: number
+  seconds: number
+}
+export interface MovementBucket extends Movement {
+  start: string
+}
+export interface CameraMovement extends Movement {
+  camera_id: string
+}
+
+export interface DetectionSettings {
+  enabled: boolean
+  model: string
+  device: 'auto' | 'cpu' | 'intel' | 'nvidia'
+  history_days: number
+}
+
+export interface CameraDetection {
+  enabled: boolean
+  engine: 'native' | 'frigate'
+  objects: ObjectGroup[]
+  sensitivity: 'low' | 'normal' | 'high'
+  detail: 'light' | 'normal' | 'high'
+  fps: number
 }

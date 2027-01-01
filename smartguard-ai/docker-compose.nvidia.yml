@@ -1,0 +1,20 @@
+# Análise de imagens em placa NVIDIA. Precisa do driver e do NVIDIA Container Toolkit instalados no computador.
+#   docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build
+# Ou, para valer sempre, no arquivo .env: COMPOSE_FILE=docker-compose.yml:docker-compose.nvidia.yml
+#
+# ATENÇÃO: escrito conforme a documentação da NVIDIA e do Docker, mas ainda não testado em uma placa de verdade.
+services:
+  vision:
+    image: smartguard/vision-nvidia:${SMARTGUARD_VERSION:-local}
+    build:
+      target: vision-nvidia
+    environment:
+      SMARTGUARD_DECODER: cuda
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, video, compute, utility]

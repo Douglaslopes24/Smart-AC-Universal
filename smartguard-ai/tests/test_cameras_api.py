@@ -248,6 +248,7 @@ async def test_supervisor_follows_the_registry(app, admin, supervisor):
     assert body["status"]["status"] == "online"
     assert body["streams"]["main"] == {
         "codec": "h264", "width": 1280, "height": 720, "fps": 12.0, "kbps": 900, "audio": None,
+        "reorder": 0,
     }  # fmt: skip
 
     await admin.patch(f"/api/v1/cameras/{camera['id']}", json={"password": "nova-senha"})
@@ -291,6 +292,25 @@ async def test_drop_and_return_are_recorded_and_announced(app, admin, supervisor
     await asyncio.sleep(0.1)
     listening.cancel()
     assert [m["status"] for m in received] == ["offline", "online"]
+
+
+async def test_an_older_state_never_covers_a_newer_one(admin, supervisor, monkeypatch):
+    camera = await _add(admin)
+    await _settle(supervisor)
+    item = next(iter(supervisor.watched.values()))
+    write = board.write
+
+    async def slow_when_online(redis, items):
+        if items[item.id]["status"] == "online":
+            await asyncio.sleep(0.05)
+        await write(redis, items)
+
+    monkeypatch.setattr(board, "write", slow_when_online)
+    supervisor.hub.error = CameraUnreachableError("route", "Nenhum equipamento neste endereço.")
+    for _ in range(2):
+        item.next_probe = 0
+        await _settle(supervisor)
+    assert (await admin.get(f"/api/v1/cameras/{camera['id']}")).json()["status"]["status"] == "offline"
 
 
 async def test_restart_of_the_service_is_not_a_drop(app, admin, supervisor, settings):

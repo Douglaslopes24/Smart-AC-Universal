@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, LoadError, Loading, Notice, Panel, SelectField, Switch, TextField, useToast } from '@/components/ui'
+import { Button, Choices, LoadError, Loading, Notice, Panel, SelectField, Switch, TextField, useToast } from '@/components/ui'
 import { RecordingLabel } from '@/features/recordings/RecordingLabel'
 import { api } from '@/lib/api'
-import { cx } from '@/lib/cx'
 import { useRecordingStatus } from '@/lib/recordings'
 import type { Camera, CameraRecording, RecordingMode, RecordingSettings, StreamKind } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
@@ -62,30 +61,7 @@ function Form({ camera, saved, defaults }: { camera: Camera; saved: CameraRecord
   return (
     <form onSubmit={submit} className="grid gap-5">
       {errors.message && <Notice tone="critical" title={errors.message} />}
-      <fieldset className="grid gap-2 sm:grid-cols-3">
-        <legend className="mb-1.5 text-sm font-medium">Quando gravar</legend>
-        {modes.map(({ value, label, hint }) => (
-          <label
-            key={value}
-            className={cx(
-              'flex cursor-pointer items-start gap-3 rounded-field border p-3',
-              draft.mode === value ? 'border-lens bg-lens-wash' : 'border-line hover:border-faint',
-            )}
-          >
-            <input
-              type="radio"
-              name="modo"
-              checked={draft.mode === value}
-              onChange={() => change({ mode: value })}
-              className="mt-0.5 size-5 shrink-0 accent-lens"
-            />
-            <span>
-              <span className="font-medium">{label}</span>
-              <span className="block text-sm text-soft">{hint}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <Choices legend="Quando gravar" value={draft.mode} onChange={(mode) => change({ mode })} items={modes} />
       {draft.mode !== 'off' && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

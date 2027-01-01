@@ -5,6 +5,7 @@ description = "Plataforma inteligente de monitoramento por vídeo, análise de c
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "aiomqtt>=2.5.1,<3",
     "fastapi>=0.170,<0.200",
     "uvicorn[standard]>=0.58,<1",
     "sqlalchemy[asyncio]>=2.1.10,<2.2",
@@ -18,14 +19,36 @@ dependencies = [
     "defusedxml>=0.7.1,<1",
     "httpx>=0.29,<0.30",
     "psutil>=7.2,<8",
+    "pyyaml>=6.0.3,<7",
+]
+
+# Só o serviço de análise de imagens instala estas bibliotecas.
+[project.optional-dependencies]
+vision = [
+    "lap>=0.5.12,<0.6",
+    "numpy>=2.4,<3",
+    "opencv-python-headless>=5.1,<6",
+    "openvino>=2026.5,<2027",
+]
+nvidia = [
+    "lap>=0.5.12,<0.6",
+    "numpy>=2.4,<3",
+    "onnxruntime-gpu[cuda,cudnn]>=1.32,<2",
+    "opencv-python-headless>=5.1,<6",
 ]
 
 [dependency-groups]
 dev = [
+    "onnxruntime>=1.32,<2",
     "pytest>=9.2,<10",
     "pytest-asyncio>=1.5,<2",
     "ruff>=0.17,<0.18",
 ]
+
+[tool.uv]
+# O OpenVINO traz um pacote que envia estatísticas de uso para fora. Nada sai deste sistema: ele não é instalado.
+override-dependencies = ["openvino-telemetry; sys_platform == 'never'"]
+conflicts = [[{ extra = "nvidia" }, { extra = "vision" }], [{ extra = "nvidia" }, { group = "dev" }]]
 
 [build-system]
 requires = ["hatchling"]

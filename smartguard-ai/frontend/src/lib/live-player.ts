@@ -42,6 +42,33 @@ export function catchUpRate(gap: number): number {
   return 1
 }
 
+const MOOV = 0x6d6f6f76
+const MVHD = 0x6d766864
+
+/**
+ * Declara uma duração na abertura do vídeo, que o servidor envia sem nenhuma.
+ *
+ * Sem duração, o Chrome mostra cada imagem assim que ela chega e deixa de manter a pequena reserva que compensa
+ * atrasos. Com o computador ocupado, o relógio do vídeo quase parava e a imagem avançava aos saltos.
+ */
+export function keepReserve(data: Uint8Array): void {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  let at = 0
+  while (at + 8 <= data.byteLength) {
+    const size = view.getUint32(at)
+    const kind = view.getUint32(at + 4)
+    if (kind === MVHD) {
+      // Na versão 1 as datas e a duração têm 64 bits.
+      const long = at + 8 < data.byteLength && view.getUint8(at + 8) === 1
+      const last = at + (long ? 36 : 24)
+      if (last + 4 <= data.byteLength) view.setUint32(last, 0xfffffffe)
+      return
+    }
+    if (kind !== MOOV && size < 8) return
+    at += kind === MOOV ? 8 : size
+  }
+}
+
 export class LivePlayer {
   private socket?: WebSocket
   private buffer?: SourceBuffer
@@ -117,6 +144,7 @@ export class LivePlayer {
       if (socket !== this.socket) return
       if (typeof event.data !== 'string') {
         this.lastData = Date.now()
+        keepReserve(new Uint8Array(event.data))
         this.queue.push(event.data)
         this.append()
         return
@@ -137,6 +165,8 @@ export class LivePlayer {
     this.events.onAudio?.(/mp4a|flac|opus/.test(type))
     try {
       const buffer = source.addSourceBuffer(type)
+      // Para quem assiste continua sendo um vídeo ao vivo, sem fim.
+      source.duration = Infinity
       buffer.mode = 'segments'
       buffer.addEventListener('updateend', () => {
         this.trim(buffer)

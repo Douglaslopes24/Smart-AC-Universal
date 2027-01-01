@@ -8,6 +8,7 @@ import { CAMERAS_KEY, useCameras } from '@/lib/cameras'
 import type { Camera, CameraSource, StreamKind, StreamTest } from '@/lib/types'
 import { useFormErrors } from '@/lib/use-form'
 import { CameraStatusLabel, SimulationBadge } from '../../cameras/camera-status'
+import { DetectionPanel } from './DetectionPanel'
 import { RecordingPanel } from './RecordingPanel'
 import { emptySource, EnvironmentSelect, SourceFields, TestResult, type SourceValues } from './source-form'
 
@@ -184,9 +185,16 @@ export function EditCameraPage() {
         </Link>
       </header>
       <div className="grid gap-4">
+        {Object.values(camera.streams).some((stream) => stream?.reorder) && (
+          <Notice tone="attention" title="Esta câmera envia imagens fora de ordem">
+            Por isso o vídeo ao vivo fica alguns segundos atrasado. Na página da própria câmera, nas opções de vídeo, desligue os
+            “quadros B” (B-frames).
+          </Notice>
+        )}
         <General key={camera.id} camera={camera} />
         <Connection camera={camera} />
         <RecordingPanel camera={camera} />
+        <DetectionPanel camera={camera} />
         <div className="flex justify-end">
           <Button icon={Trash2} variant="ghost" className="text-critical hover:text-critical" onClick={() => void remove()}>
             Excluir câmera

@@ -162,6 +162,47 @@ export function Checkbox({ label, hint, ...rest }: { label: string; hint?: strin
   )
 }
 
+/** Uma opção entre poucas, com a explicação de cada uma à vista. */
+export function Choices<T extends string>({
+  legend,
+  value,
+  onChange,
+  items,
+}: {
+  legend: string
+  value: T
+  onChange: (value: T) => void
+  items: { value: T; label: string; hint?: string }[]
+}) {
+  const name = useId()
+  return (
+    <fieldset className="grid gap-2 sm:grid-cols-3">
+      <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
+      {items.map((item) => (
+        <label
+          key={item.value}
+          className={cx(
+            'flex cursor-pointer items-start gap-3 rounded-field border p-3',
+            value === item.value ? 'border-lens bg-lens-wash' : 'border-line hover:border-faint',
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            checked={value === item.value}
+            onChange={() => onChange(item.value)}
+            className="mt-0.5 size-5 shrink-0 accent-lens"
+          />
+          <span>
+            <span className="font-medium">{item.label}</span>
+            {item.hint && <span className="block text-sm text-soft">{item.hint}</span>}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
 export function Switch({
   label,
   hint,

@@ -86,6 +86,55 @@ Toda câmera grava o tempo todo assim que é cadastrada, por 15 dias. O que pode
 
 Se você reinstalar o sistema usando o mesmo disco, as gravações antigas aparecem em Configurações, Armazenamento, como **gravações sem câmera**. Elas só são apagadas se você pedir.
 
+## Inteligência artificial
+
+Toda câmera é analisada assim que entra no ar. O sistema reconhece pessoas, veículos, motos, bicicletas e animais, acompanha o caminho de cada um e guarda uma foto de quem passou. Nada é enviado para fora do servidor.
+
+| Onde | O que |
+|---|---|
+| Câmeras, a câmera | Ver quem está em cena sobre o vídeo, com a situação da análise |
+| Análise | Quantas pessoas e veículos passaram por hora e por dia, com foto, trajeto e o vídeo de cada passagem |
+| Configurações, Câmeras, a câmera | Ligar ou desligar, o que procurar, sensibilidade, detalhe e imagens por segundo |
+| Configurações, Inteligência artificial | Ligar ou desligar tudo, modelo, equipamento, prazo das fotos e desempenho de cada câmera |
+
+**Posição da câmera.** Onde a detecção importa, a pessoa deve ocupar pelo menos 1/4 da altura da imagem, ou 1/6 no ajuste *Detalhada*. Menor do que isso, ela pode passar sem ser vista. O teste das 1.000 fotos, com os números por tamanho, está no [ROADMAP](ROADMAP.md).
+
+**O que esperar de cada número**
+
+- **Passagens** contam quantas vezes alguém passou, e não quantas pessoas diferentes. Quem sai e volta é contado de novo. Não há reconhecimento facial.
+- **Velocidade e distância** são aproximadas. O sistema aprende sozinho o tamanho das pessoas em cada ponto da imagem, e a medida melhora com o movimento.
+- **Animais** só são contados depois que saem do lugar, porque sacos e pedras são confundidos com eles.
+
+**Quantas câmeras o computador aguenta?** Veja em Configurações, Inteligência artificial, a *capacidade em uso*. Perto de 100%, as câmeras passam a analisar menos imagens e o painel avisa. A gravação não é afetada: ela tem prioridade sobre a análise. Para aliviar, use *Detalhe: Leve* nas câmeras de corredor e porta, ou desligue a análise onde ela não faz falta. No servidor de desenvolvimento, com 4 núcleos Xeon de 2,3 GHz, 11 câmeras com movimento constante usaram de 50% a 75% da capacidade.
+
+### Placa de vídeo
+
+Sem placa, a análise usa o processador. Com uma placa, use o arquivo correspondente. No `.env`:
+
+| Placa | Linha no `.env` | Antes |
+|---|---|---|
+| NVIDIA | `COMPOSE_FILE=docker-compose.yml:docker-compose.nvidia.yml` | Instale o driver e o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) |
+| Intel integrada, 6ª geração ou mais nova | `COMPOSE_FILE=docker-compose.yml:docker-compose.intel.yml` | Preencha `SMARTGUARD_RENDER_GROUP` com o resultado de `getent group render \| cut -d: -f3` |
+
+Depois, `docker compose up -d --build`. O equipamento em uso aparece em Configurações, Inteligência artificial. Se a placa não responder, a análise continua no processador e o painel avisa.
+
+> **Falta validar em placas de verdade.** O ambiente de desenvolvimento não tem placa de vídeo.
+
+### Frigate
+
+O [Frigate](https://docs.frigate.video/) pode fazer a análise no lugar do motor próprio. Use-o se você tem um acelerador que só ele aproveita, como o Google Coral ou o Hailo. Para os outros casos, o motor próprio acompanha o movimento com mais detalhe.
+
+1. No `.env`, escreva `COMPOSE_PROFILES=frigate`.
+2. Se usar um acelerador, ajuste `config/frigate/base.yml` seguindo os comentários do arquivo.
+3. Rode `docker compose up -d`.
+4. Em Configurações, Câmeras, a câmera, escolha **Quem analisa: Frigate**.
+
+O SmartGuard escreve a configuração das câmeras, reinicia o Frigate quando o cadastro muda e guarda o que ele encontra no mesmo histórico. Cada câmera usa um motor de cada vez. A gravação continua sendo do SmartGuard, e as que usam o motor próprio não são interrompidas.
+
+**Não abra as portas do Frigate na rede.** A tela dele não é necessária, e o SmartGuard não a expõe.
+
+> **O que foi testado:** a ponte funcionou com o Frigate 0.11.1 de verdade. A versão instalada aqui, 0.18.4, não pôde ser baixada no ambiente de desenvolvimento: a configuração gerada foi aceita pelo validador dela, e o formato das mensagens veio do código-fonte. **Falta rodar essa versão.**
+
 ## Configurações do arquivo `.env`
 
 | Variável | Para que serve | Padrão |
@@ -100,6 +149,9 @@ Se você reinstalar o sistema usando o mesmo disco, as gravações antigas apare
 | `SMARTGUARD_DATA_PATH` | Pasta das gravações, de preferência em outro disco | volume do Docker |
 | `SMARTGUARD_HTTP_PORT`, `SMARTGUARD_HTTPS_PORT` | Portas do painel | `80`, `443` |
 | `SMARTGUARD_MQTT_PORT` | Porta usada pelo Home Assistant | `1883` |
+| `SMARTGUARD_MODELS` | Modelos de IA preparados na instalação. Ver [models/README.md](../models/README.md) | `yolo26n` |
+| `COMPOSE_FILE`, `SMARTGUARD_RENDER_GROUP` | Placa de vídeo na análise | só o processador |
+| `COMPOSE_PROFILES`, `SMARTGUARD_FRIGATE_SHM` | Frigate como motor alternativo e a memória compartilhada dele | desligado, `512mb` |
 | `SMARTGUARD_SIMULATOR_PASSWORD`, `SMARTGUARD_SIMULATOR_VIDEOS` | Senha e pasta de vídeos do simulador, que só sobe quando pedido | sem senha, `config/simulador/videos` |
 | `SMARTGUARD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
 
@@ -135,5 +187,16 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | Limite de acessos | O equipamento já tem conexões demais. Feche outros programas que usam a câmera |
 | "Este navegador não abre H.265" | Troque o stream secundário para H.264 na câmera. A gravação funciona do mesmo jeito e pode ser baixada em MP4 |
 | Sem gravar | O motivo aparece ao lado. Uma câmera sem conexão volta a gravar sozinha |
+
+### Análise
+
+| O painel mostra | O que verificar |
+|---|---|
+| Analisando menos imagens | O computador não dá conta. Use *Detalhe: Leve*, menos imagens por segundo ou desligue a análise em algumas câmeras |
+| Esperando a imagem | A câmera está fora do ar. A análise volta sozinha |
+| Sem analisar | O motivo aparece ao lado. Modelo ausente ou com defeito: refaça `docker compose up -d --build` |
+| O Frigate não está respondendo | Ele leva cerca de um minuto para ligar. Depois disso, veja `docker compose logs frigate` |
+| "Esta câmera envia imagens fora de ordem" | Desligue os quadros B na câmera. Com eles, o vídeo ao vivo fica alguns segundos atrasado |
+| Pessoas longe não são vistas | Use *Detalhe: Detalhada* ou *Sensibilidade: Alta*, ou aproxime a câmera |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

@@ -4,6 +4,7 @@ from backend.database.models.access import AuditLog, User, UserSession
 from backend.database.models.cameras import Camera, CameraStatusEvent, Device, Environment
 from backend.database.models.recordings import Clip, Recording, RecordingLock, StoragePurge
 from backend.database.models.system import Setting, SystemLog
+from backend.database.models.tracking import ObjectTrack, TrackHour
 
 __all__ = [
     "AuditLog",
@@ -12,11 +13,13 @@ __all__ = [
     "Clip",
     "Device",
     "Environment",
+    "ObjectTrack",
     "Recording",
     "RecordingLock",
     "Setting",
     "StoragePurge",
     "SystemLog",
+    "TrackHour",
     "User",
     "UserSession",
 ]

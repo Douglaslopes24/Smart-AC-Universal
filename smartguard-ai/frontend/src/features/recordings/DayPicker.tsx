@@ -7,8 +7,18 @@ import { dayOf, monthGrid, shiftMonth } from '@/lib/zoned'
 
 const WEEK = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 
-/** Escolhe o dia. Só os dias que têm gravação podem ser abertos. */
-export function DayPicker({ day, days, onChange }: { day: string; days: string[]; onChange: (day: string) => void }) {
+/** Escolhe o dia. Só os dias que têm algo para mostrar podem ser abertos. */
+export function DayPicker({
+  day,
+  days,
+  onChange,
+  note = 'Os dias destacados têm gravação.',
+}: {
+  day: string
+  days: string[]
+  onChange: (day: string) => void
+  note?: string
+}) {
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState(day.slice(0, 7))
   const today = dayOf(Date.now())
@@ -32,7 +42,7 @@ export function DayPicker({ day, days, onChange }: { day: string; days: string[]
         {name}
       </Button>
       <IconButton label="Próximo dia" icon={ChevronRight} disabled={!after} onClick={() => after && onChange(after)} />
-      <Dialog open={open} onClose={() => setOpen(false)} title="Escolha o dia" description="Os dias destacados têm gravação.">
+      <Dialog open={open} onClose={() => setOpen(false)} title="Escolha o dia" description={note}>
         <div className="mb-2 flex items-center justify-between">
           <IconButton label="Mês anterior" icon={ChevronLeft} disabled={month <= first.slice(0, 7)} onClick={() => setMonth(shiftMonth(month, -1))} />
           <p aria-live="polite" className="font-semibold first-letter:uppercase">

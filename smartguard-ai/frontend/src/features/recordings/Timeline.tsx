@@ -1,10 +1,10 @@
-import { ChevronLeft, ChevronRight, Lock } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Lock, SkipBack, SkipForward } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useWidth } from '@/components/charts'
 import { IconButton } from '@/components/ui'
 import { cx } from '@/lib/cx'
 import { timeOfDay, timeWithSeconds } from '@/lib/format'
-import type { Period, RecordingTimeline } from '@/lib/types'
+import type { PassageMark, Period, RecordingTimeline } from '@/lib/types'
 import { dayBounds } from '@/lib/zoned'
 
 const MINUTE = 60_000
@@ -34,12 +34,41 @@ export interface Selection {
   to: number
 }
 
-const epoch = (period: Period): [number, number] => [Date.parse(period.started_at), Date.parse(period.ended_at)]
+type Interval = [number, number]
+const epoch = (period: Period): Interval => [Date.parse(period.started_at), Date.parse(period.ended_at)]
+
+/** Junta marcas separadas por menos de ``gap``: em um dia inteiro elas ficariam menores do que um ponto da tela. */
+export function joinMarks(marks: Interval[], gap: number): Interval[] {
+  const joined: Interval[] = []
+  for (const [start, end] of marks) {
+    const last = joined.at(-1)
+    if (last && start - last[1] < gap) last[1] = Math.max(last[1], end)
+    else joined.push([start, end])
+  }
+  return joined
+}
+
+/** O vídeo volta um pouco, para a pessoa aparecer entrando em cena. */
+const LEAD = 2000
+/** De onde tocar para ver cada pessoa. Quem passou enquanto nada era gravado fica de fora. */
+export const startsOf = (people: Interval[], recorded: Interval[]): number[] =>
+  people.flatMap(([start, end]) => {
+    const span = recorded.find(([from, to]) => to > start - LEAD && from < end)
+    return span ? [Math.max(span[0], start - LEAD)] : []
+  })
+
+/** Onde está a pessoa seguinte (1) ou a anterior (-1). Sem posição atual, a primeira ou a última do dia. */
+export function jumpTarget(starts: number[], at: number | null, direction: 1 | -1): number | undefined {
+  if (at === null) return direction > 0 ? starts[0] : starts.at(-1)
+  // Voltar logo depois de um salto leva à pessoa de antes, e não à mesma.
+  return direction > 0 ? starts.find((start) => start > at + 500) : starts.findLast((start) => start < at - 3000)
+}
 
 /** Dia inteiro da câmera em uma faixa: onde há gravação, o que está protegido e o que aconteceu. */
 export function Timeline({
   day,
   data,
+  marks,
   at,
   jumps,
   now,
@@ -48,6 +77,8 @@ export function Timeline({
 }: {
   day: string
   data: RecordingTimeline | undefined
+  /** Quando a IA viu alguém ou algo. */
+  marks?: PassageMark[]
   at: number | null
   jumps: number
   now: number
@@ -57,8 +88,9 @@ export function Timeline({
   const bounds = dayBounds(day)
   const [begin, end] = bounds
   const [track, width] = useWidth<HTMLDivElement>()
-  const [zoom, setZoom] = useState(0)
-  const [start, setStart] = useState(begin)
+  // Quem chega por um horário exato quer ver o que há em volta dele, e não o dia inteiro.
+  const [zoom, setZoom] = useState(() => (at !== null && at >= begin && at <= end ? HOUR : 0))
+  const [start, setStart] = useState(() => (at === null ? begin : windowAt(at - HOUR / 2, HOUR, bounds)))
   const [drag, setDrag] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const following = useRef(true)
@@ -140,6 +172,13 @@ export function Timeline({
   const chosen = selection && place(selection.from, selection.to)
   const past = place(begin, last)
 
+  const people = marks?.filter((mark) => mark.group === 'person').map(epoch) ?? []
+  const others = marks?.filter((mark) => mark.group !== 'person').map(epoch) ?? []
+  const lanes = people.length + others.length > 0
+  const gap = (2 * length) / Math.max(1, width)
+  const stops = startsOf(people, spans)
+  const [before, after] = [jumpTarget(stops, inDay ? at : null, -1), jumpTarget(stops, inDay ? at : null, 1)]
+
   return (
     <div>
       <div
@@ -153,7 +192,7 @@ export function Timeline({
         aria-valuetext={inDay ? timeWithSeconds(new Date(at).toISOString()) : 'Nenhum horário escolhido'}
         onKeyDown={onKeyDown}
         {...pointer}
-        className="relative h-[4.75rem] cursor-pointer touch-pan-y overflow-hidden rounded-field select-none"
+        className={cx('relative cursor-pointer touch-pan-y overflow-hidden rounded-field select-none', lanes ? 'h-[5.75rem]' : 'h-[4.75rem]')}
       >
         {past && <div className="absolute top-3 h-9 rounded-[3px] bg-deep" style={past} />}
         {spans.map(([a, b]) => {
@@ -180,9 +219,19 @@ export function Timeline({
               </div>
             )
           })}
+        {lanes &&
+          [
+            { key: 'person', list: people, look: 'top-[3.2rem] bg-ink' },
+            { key: 'other', list: others, look: 'top-[3.7rem] bg-faint' },
+          ].map(({ key, list, look }) =>
+            joinMarks(list, gap).map(([a, b]) => {
+              const box = place(a, b)
+              return box && <div key={`${key}-${a}`} data-mark={key} className={cx('absolute h-1.5 min-w-0.5 rounded-[1px]', look)} style={box} />
+            }),
+          )}
         {chosen && <div className="absolute top-2 h-11 border-x-2 border-ink bg-ink/20" style={chosen} />}
         {times.map((time) => (
-          <div key={time} className="absolute top-12 h-1.5 w-px bg-faint" style={{ left: percent(time) }}>
+          <div key={time} className={cx('absolute h-1.5 w-px bg-faint', lanes ? 'top-16' : 'top-12')} style={{ left: percent(time) }}>
             <span
               className={cx(
                 'absolute top-2 text-xs text-soft tabular-nums',
@@ -219,30 +268,51 @@ export function Timeline({
           <li className="flex items-center gap-1.5">
             <span aria-hidden className="size-2.5 rounded-full bg-suspect" /> Acontecimento
           </li>
+          {people.length > 0 && (
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden className="h-1.5 w-4 rounded-[1px] bg-ink" /> Pessoas
+            </li>
+          )}
+          {others.length > 0 && (
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden className="h-1.5 w-4 rounded-[1px] bg-faint" /> Veículos e animais
+            </li>
+          )}
         </ul>
-        <div className="flex items-center">
-          {zoom > 0 && <IconButton label="Ver antes" icon={ChevronLeft} disabled={from <= begin} onClick={() => pan(-1)} />}
-          <div role="group" aria-label="Tamanho da janela" className="flex rounded-field border border-line p-0.5">
-            {ZOOMS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={zoom === value}
-                onClick={() => {
-                  setZoom(value)
-                  following.current = true
-                  center(inDay ? at : zoom ? from + length / 2 : (spans.at(-1)?.[1] ?? last), value || end - begin)
-                }}
-                className={cx(
-                  'min-h-9 rounded-[6px] px-2.5 text-sm font-medium',
-                  zoom === value ? 'bg-lens-wash text-ink' : 'text-soft hover:text-ink',
-                )}
-              >
-                {label}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-x-2">
+          {people.length > 0 && (
+            <div role="group" aria-label="Ir de pessoa em pessoa" className="flex items-center gap-1">
+              <IconButton label="Pessoa anterior" icon={SkipBack} disabled={before === undefined} onClick={() => before !== undefined && onSeek(before)} />
+              <span aria-hidden className="text-sm text-soft">
+                Pessoa
+              </span>
+              <IconButton label="Próxima pessoa" icon={SkipForward} disabled={after === undefined} onClick={() => after !== undefined && onSeek(after)} />
+            </div>
+          )}
+          <div className="flex items-center">
+            {zoom > 0 && <IconButton label="Ver antes" icon={ChevronLeft} disabled={from <= begin} onClick={() => pan(-1)} />}
+            <div role="group" aria-label="Tamanho da janela" className="flex rounded-field border border-line p-0.5">
+              {ZOOMS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={zoom === value}
+                  onClick={() => {
+                    setZoom(value)
+                    following.current = true
+                    center(inDay ? at : zoom ? from + length / 2 : (spans.at(-1)?.[1] ?? last), value || end - begin)
+                  }}
+                  className={cx(
+                    'min-h-9 rounded-[6px] px-2.5 text-sm font-medium',
+                    zoom === value ? 'bg-lens-wash text-ink' : 'text-soft hover:text-ink',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {zoom > 0 && <IconButton label="Ver depois" icon={ChevronRight} disabled={to >= end} onClick={() => pan(1)} />}
           </div>
-          {zoom > 0 && <IconButton label="Ver depois" icon={ChevronRight} disabled={to >= end} onClick={() => pan(1)} />}
         </div>
       </div>
     </div>

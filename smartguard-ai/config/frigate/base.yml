@@ -1,0 +1,33 @@
+# Parte da configuração do Frigate que depende do seu equipamento. Só vale se você usar o Frigate como motor de
+# análise de alguma câmera (guia de instalação, seção "Frigate").
+#
+# As câmeras, os objetos e a conexão com o MQTT são acrescentados pelo SmartGuard a partir do cadastro: não os
+# escreva aqui. Depois de mudar este arquivo, reinicie os serviços: docker compose restart vision frigate
+#
+# Referência: https://docs.frigate.video/configuration/object_detectors
+version: 0.18-0
+
+# Processador. Para a placa de vídeo integrada Intel, troque CPU por GPU e libere /dev/dri no serviço "frigate".
+# Para um Google Coral USB, use:
+#   detectors:
+#     coral: { type: edgetpu, device: usb }
+# apague o bloco "model" e libere /dev/bus/usb no serviço "frigate".
+detectors:
+  ov:
+    type: openvino
+    device: CPU
+model:
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+
+# Gravação, fotos e mosaico ficam desligados: são feitos pelo SmartGuard, com o prazo de guarda escolhido no painel.
+record:
+  enabled: false
+snapshots:
+  enabled: false
+birdseye:
+  enabled: false

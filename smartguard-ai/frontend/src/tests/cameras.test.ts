@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { describeStream } from '@/features/cameras/camera-status'
 import { moved } from '@/features/settings/cameras/CamerasSection'
 import { countByState, groupCameras } from '@/lib/cameras'
-import { catchUpRate } from '@/lib/live-player'
+import { catchUpRate, keepReserve } from '@/lib/live-player'
 import type { Camera, CameraState, Environment } from '@/lib/types'
 
 const camera = (id: string, environment: string | null, status: CameraState = 'online'): Camera => ({
@@ -53,5 +53,37 @@ describe('vídeo', () => {
     expect(catchUpRate(4)).toBeGreaterThan(catchUpRate(1.5))
     expect(catchUpRate(0.6)).toBe(1)
     expect(catchUpRate(0.05)).toBeLessThan(1)
+  })
+})
+
+describe('abertura do vídeo ao vivo', () => {
+  const box = (name: string, ...content: number[]) => {
+    const size = 8 + content.length
+    return [0, 0, size >> 8, size & 255, ...[...name].map((letter) => letter.charCodeAt(0)), ...content]
+  }
+  const zeros = (count: number) => Array<number>(count).fill(0)
+
+  it('declara a duração que o servidor deixa em branco, sem mexer no resto', () => {
+    // versão 0: datas, escala e duração com 32 bits
+    const opening = [...box('ftyp', ...zeros(8)), ...box('moov', ...box('mvhd', ...zeros(100)), ...box('trak', 1, 2, 3))]
+    const data = new Uint8Array(opening)
+    keepReserve(data)
+    const at = 16 + 8 + 8 + 16
+    expect([...data.slice(at, at + 4)]).toEqual([255, 255, 255, 254])
+    data.fill(0, at, at + 4)
+    expect([...data]).toEqual(opening)
+  })
+  it('conhece a versão com datas de 64 bits', () => {
+    const data = new Uint8Array(box('moov', ...box('mvhd', 1, ...zeros(111))))
+    keepReserve(data)
+    const at = 8 + 8 + 4 + 8 + 8 + 4
+    expect([...data.slice(at, at + 8)]).toEqual([0, 0, 0, 0, 255, 255, 255, 254])
+  })
+  it('não toca nos pedaços de vídeo nem se perde com dados estranhos', () => {
+    for (const bytes of [[...box('moof', ...zeros(20)), ...box('mdat', 109, 118, 104, 100)], zeros(40), [1, 2, 3], box('moov', ...box('mvhd'))]) {
+      const data = new Uint8Array(bytes)
+      keepReserve(data)
+      expect([...data]).toEqual(bytes)
+    }
   })
 })

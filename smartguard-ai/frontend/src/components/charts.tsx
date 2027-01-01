@@ -218,3 +218,137 @@ export function Meter({ value, label, warn = 80, danger = 95 }: { value: number;
     </div>
   )
 }
+
+export interface Column {
+  key: string
+  /** Texto do eixo. */
+  label: string
+  /** Nome completo, na dica e para leitores de tela: "14h às 15h". */
+  name: string
+  /** ``null`` para o que ainda não aconteceu. */
+  value: number | null
+  detail?: string
+}
+
+/** Topo do eixo em um número redondo e par, para que a metade dele também seja inteira. */
+export function niceTop(value: number): number {
+  if (value <= 4) return 4
+  const unit = 10 ** Math.floor(Math.log10(value))
+  return [1, 2, 4, 6, 8, 10].map((step) => step * unit).find((top) => top >= value && top % 2 === 0) ?? value
+}
+
+/** Colunas de uma única medida. Cada uma é um botão: mostra o valor ao passar e escolhe o período ao tocar. */
+export function ColumnChart({
+  columns,
+  format,
+  label,
+  selected,
+  onSelect,
+  every,
+  height = 190,
+}: {
+  columns: Column[]
+  format: (value: number) => string
+  label: string
+  selected?: string | null
+  onSelect: (key: string) => void
+  /** De quantas em quantas colunas o eixo leva texto. */
+  every: number
+  height?: number
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const [active, setActive] = useState<number | null>(null)
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  const values = columns.map((column) => column.value ?? 0)
+  const highest = Math.max(0, ...values)
+  const top = niceTop(highest)
+  const peak = highest > 0 ? values.indexOf(highest) : -1
+  const slot = Math.max(0, width - PAD.left) / Math.max(1, columns.length)
+  const chosen = columns.findIndex((column) => column.key === selected)
+  const open = columns.findLastIndex((column) => column.value !== null)
+  const entry = chosen >= 0 ? chosen : open
+  const column = active === null ? undefined : columns[active]
+
+  const move = (from: number, step: number) => {
+    const next = Math.max(0, Math.min(open, from + step))
+    buttons.current[next]?.focus()
+  }
+  return (
+    <div ref={ref} className="relative" style={{ height }} onPointerLeave={() => setActive(null)}>
+      {[0, 0.5, 1].map((part) => (
+        <div key={part} className="absolute right-0 left-0 flex items-center" style={{ bottom: PAD.bottom + part * (height - PAD.top - PAD.bottom) - 8, height: 16 }}>
+          <span className="w-[34px] text-right text-xs text-soft tabular-nums">{format(top * part)}</span>
+          <span className="ml-2 h-px flex-1 bg-line" />
+        </div>
+      ))}
+      <div
+        role="group"
+        aria-label={label}
+        className="absolute right-0 flex items-stretch"
+        style={{ left: PAD.left, top: 0, bottom: PAD.bottom }}
+      >
+        {columns.map(({ key, name, value, detail }, index) => (
+          <button
+            key={key}
+            ref={(node) => {
+              buttons.current[index] = node
+            }}
+            type="button"
+            disabled={value === null}
+            tabIndex={index === entry ? 0 : -1}
+            aria-pressed={selected === undefined ? undefined : key === selected}
+            aria-label={`${name}: ${format(value ?? 0)}${detail ? `, ${detail}` : ''}`}
+            data-value={value ?? undefined}
+            onClick={() => onSelect(key)}
+            onPointerEnter={() => setActive(index)}
+            onFocus={() => setActive(index)}
+            onBlur={() => setActive(null)}
+            onKeyDown={(event) => {
+              const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+              if (!step) return
+              event.preventDefault()
+              move(index, step)
+            }}
+            className={cx('relative flex min-w-0 flex-1 items-end justify-center rounded-t-[4px]', active === index && 'bg-raised/70')}
+          >
+            {value !== null && value > 0 && (
+              <span
+                className={cx('block rounded-t-[4px] bg-[var(--series-1)] transition-[height]', chosen >= 0 && index !== chosen && 'opacity-40')}
+                style={{
+                  width: Math.min(24, Math.max(2, slot - 2)),
+                  height: `max(2px, ${(value / top) * (1 - PAD.top / (height - PAD.bottom)) * 100}%)`,
+                }}
+              />
+            )}
+            {index === peak && active === null && slot * 2 > 24 && (
+              <span
+                aria-hidden
+                className="absolute text-xs font-semibold tabular-nums"
+                style={{ bottom: `calc(${(highest / top) * (1 - PAD.top / (height - PAD.bottom)) * 100}% + 2px)` }}
+              >
+                {format(highest)}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      <div aria-hidden className="absolute right-0 bottom-0 flex" style={{ left: PAD.left, height: PAD.bottom }}>
+        {columns.map(({ key, label: text }, index) => (
+          <span key={key} className="relative flex-1">
+            {index % every === 0 && <span className="absolute top-1.5 left-1/2 -translate-x-1/2 text-xs whitespace-nowrap text-soft tabular-nums">{text}</span>}
+          </span>
+        ))}
+      </div>
+      {column && column.value !== null && (
+        <div
+          className="pointer-events-none absolute top-0 z-10 rounded-field border border-line bg-raised px-3 py-2 text-sm whitespace-nowrap shadow-lg"
+          style={active! > columns.length / 2 ? { right: (columns.length - active!) * slot + 6 } : { left: PAD.left + (active! + 1) * slot + 6 }}
+        >
+          <p className="text-soft">{column.name}</p>
+          <p className="font-semibold">{format(column.value)}</p>
+          {column.detail && <p className="text-soft">{column.detail}</p>}
+        </div>
+      )}
+    </div>
+  )
+}

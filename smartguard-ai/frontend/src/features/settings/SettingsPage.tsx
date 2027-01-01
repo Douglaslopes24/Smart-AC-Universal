@@ -1,4 +1,4 @@
-import { Building2, Cctv, HardDrive, UsersRound } from 'lucide-react'
+import { Building2, Cctv, HardDrive, ScanSearch, UsersRound } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { PageHeader } from '@/components/ui'
 import { cx } from '@/lib/cx'
@@ -7,6 +7,7 @@ import { useCan } from '@/lib/session'
 /** Seções das configurações. Cada fase acrescenta as suas aqui. */
 export const settingsSections = [
   { to: 'cameras', label: 'Câmeras', icon: Cctv, permission: 'cameras.manage' },
+  { to: 'ia', label: 'Inteligência artificial', icon: ScanSearch, permission: 'settings.manage' },
   { to: 'armazenamento', label: 'Armazenamento', icon: HardDrive, permission: 'settings.manage' },
   { to: 'local', label: 'Local', icon: Building2, permission: 'settings.manage' },
   { to: 'usuarios', label: 'Usuários', icon: UsersRound, permission: 'users.manage' },

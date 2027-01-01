@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api } from './api'
 import { useLive } from './realtime'
+import { every, patch } from './refresh'
 import type { Camera, CameraStatus, Environment } from './types'
 
 export const CAMERAS_KEY = ['cameras']
@@ -10,10 +11,10 @@ export const ENVIRONMENTS_KEY = ['environments']
 /** Câmeras com a situação atualizada na hora pelos avisos do servidor. */
 export function useCameras() {
   const client = useQueryClient()
-  const query = useQuery({ queryKey: CAMERAS_KEY, queryFn: () => api.get<Camera[]>('/cameras'), refetchInterval: 30_000 })
+  const query = useQuery({ queryKey: CAMERAS_KEY, queryFn: () => api.get<Camera[]>('/cameras'), refetchInterval: every(30_000) })
   useLive<{ id: string } & CameraStatus>('camera.status', ({ id, ...status }) => {
-    client.setQueryData<Camera[]>(CAMERAS_KEY, (list) =>
-      list?.map((camera) => (camera.id === id && camera.enabled ? { ...camera, status } : camera)),
+    patch<Camera[]>(client, CAMERAS_KEY, (list) =>
+      list.map((camera) => (camera.id === id && camera.enabled ? { ...camera, status } : camera)),
     )
     void client.invalidateQueries({ queryKey: ['camera-events', id] })
   })

@@ -72,7 +72,7 @@ def test_frame_rate_is_counted_and_not_trusted():
         {
             "streams": [
                 {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
-                 "avg_frame_rate": "25/1", "r_frame_rate": "25/1"},
+                 "avg_frame_rate": "25/1", "r_frame_rate": "25/1", "has_b_frames": 2},
                 {"index": 1, "codec_type": "audio", "codec_name": "aac"},
             ],
             "packets": [{"stream_index": 0, "pts_time": f"{i / 10}", "size": "1250"} for i in range(31)]
@@ -81,6 +81,7 @@ def test_frame_rate_is_counted_and_not_trusted():
     ).encode()  # fmt: skip
     info = media.parse_measurement(raw)
     assert (info.codec, info.width, info.height, info.fps, info.audio) == ("h264", 1920, 1080, 10.0, "aac")
+    assert info.reorder == 2
     assert 95 <= info.kbps <= 110
     assert media.parse_measurement(b'{"streams": []}') is None
 

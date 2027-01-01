@@ -236,9 +236,10 @@ class CameraSupervisor(Worker):
             elif flowing is False:
                 await self._report(item, item.failure(_STALLED, now))
             else:
+                # Antes do teste, e não junto: a resposta dele não pode ser coberta por esta situação mais antiga.
+                await board.write(self.redis, {item.id: item.public()})
                 if now >= item.next_probe and not item.probing:
                     self._spawn(self._probe(item))
-                await board.write(self.redis, {item.id: item.public()})
             if item.status == "online" and item.needs_measure:
                 item.needs_measure = False
                 self._spawn(self._measure(item))

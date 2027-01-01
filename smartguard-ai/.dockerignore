@@ -2,7 +2,7 @@
 !backend/**
 !frontend/**
 !docker/nginx/**
-!models/manifest*.json
+!models/export.py
 !alembic.ini
 !pyproject.toml
 !uv.lock

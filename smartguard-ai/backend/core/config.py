@@ -27,6 +27,10 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
     certs_dir: Path = Path("/certs")
+    # Modelos de IA que vêm com o serviço de análise. Outros podem ser postos em "models", na pasta de dados.
+    models_dir: Path = Path("/models")
+    # Abertura do vídeo pela placa: "cuda" (NVIDIA), "vaapi" ou "qsv" (Intel e AMD). Vazio usa o processador.
+    decoder: Literal["", "cuda", "vaapi", "qsv"] = ""
     # Nomes e endereços pelos quais o painel é acessado, separados por vírgula. Entram no certificado HTTPS.
     hostnames: str = ""
     timezone: str = "America/Sao_Paulo"
@@ -37,6 +41,15 @@ class Settings(BaseSettings):
     discovery_socket: Path = Path("/run/smartguard/discovery.sock")
     mqtt_host: str = "mqtt"
     mqtt_port: int = 1883
+    mqtt_user: str = "smartguard"
+    mqtt_password: SecretStr | None = None
+
+    # Partes opcionais ligadas no Docker Compose, separadas por vírgula. Exemplo: "frigate".
+    profiles: str = ""
+    frigate_url: str = "http://frigate:5000"
+    # Pasta de configuração do Frigate, escrita por este sistema, e a parte dela que depende do equipamento.
+    frigate_dir: Path = Path("/frigate")
+    frigate_base: Path = Path("/app/config/frigate/base.yml")
 
     # Endereços aceitos no cabeçalho Origin além do próprio servidor (somente desenvolvimento).
     allowed_origins: list[str] = []
@@ -78,6 +91,10 @@ class Settings(BaseSettings):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"Fuso horário desconhecido: {value}") from exc
         return value
+
+    @property
+    def frigate_installed(self) -> bool:
+        return "frigate" in {name.strip() for name in self.profiles.split(",")}
 
     @property
     def certificate_hosts(self) -> list[str]:
