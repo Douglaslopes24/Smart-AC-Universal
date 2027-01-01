@@ -73,13 +73,14 @@ class ZoneVisit(IdMixin, Base):
 
 
 class BehaviorEvent(IdMixin, Base):
-    """Algo que o motor de comportamento percebeu. Os números que explicam o motivo ficam em ``details``."""
+    """Um acontecimento: o que alguém fez, ou o que apareceu no ambiente. ``details`` traz os números do motivo."""
 
     __tablename__ = "behavior_events"
     __table_args__ = (
         CheckConstraint("stage IN ('detection', 'suspicion', 'confirmed')", name="stage"),
         CheckConstraint(f"level IN {_LEVELS}", name="level"),
         CheckConstraint("ended_at >= started_at", name="period"),
+        CheckConstraint("camera_name IS NOT NULL OR sensor_name IS NOT NULL", name="source"),
         Index("ix_behavior_events_occurred_at_id", "occurred_at", "id"),
         Index("ix_behavior_events_camera_id_occurred_at", "camera_id", "occurred_at"),
         Index("ix_behavior_events_track_id", "track_id"),
@@ -87,15 +88,19 @@ class BehaviorEvent(IdMixin, Base):
         Index("ix_behavior_events_active", "camera_id", postgresql_where=text("active")),
     )
 
-    # Nomes copiados: o registro continua legível depois que a câmera ou a zona é excluída.
+    # Nomes copiados: o registro continua legível depois que a câmera, o sensor ou a zona é excluída.
+    # Um sensor sem câmera por perto só tem o nome dele.
     camera_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"))
-    camera_name: Mapped[str] = mapped_column(String(120))
+    camera_name: Mapped[str | None] = mapped_column(String(120))
+    sensor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sensors.id", ondelete="SET NULL"), index=True)
+    sensor_name: Mapped[str | None] = mapped_column(String(80))
+    environment_name: Mapped[str | None] = mapped_column(String(80))
     is_simulation: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     zone_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("zones.id", ondelete="SET NULL"), index=True)
     zone_name: Mapped[str | None] = mapped_column(String(80))
     zone_kind: Mapped[str | None] = mapped_column(String(12))
 
-    # Qual comportamento, como em ``backend.behavior.catalog``.
+    # Qual acontecimento, como em ``backend.behavior.registry``.
     rule: Mapped[str] = mapped_column(String(20))
     # Detecção: algo foi visto. Suspeita: um comportamento foi medido. Confirmado: o fato se manteve.
     stage: Mapped[str] = mapped_column(String(10))
@@ -104,8 +109,9 @@ class BehaviorEvent(IdMixin, Base):
     experimental: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     notify: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
+    # Tipo de objeto, perigo ("fire", "smoke", "water") ou "sensor".
     kind: Mapped[str] = mapped_column(String(16))
-    track_id: Mapped[uuid.UUID]
+    track_id: Mapped[uuid.UUID | None]
     # Começo do comportamento, instante em que ele virou acontecimento e última vez em que foi visto.
     started_at: Mapped[datetime]
     occurred_at: Mapped[datetime]

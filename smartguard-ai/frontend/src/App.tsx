@@ -18,6 +18,10 @@ const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then(
 const SettingsIndex = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsIndex })))
 const ZonesSection = lazy(() => import('@/features/settings/ZonesSection').then((m) => ({ default: m.ZonesSection })))
 const BehaviorSection = lazy(() => import('@/features/settings/BehaviorSection').then((m) => ({ default: m.BehaviorSection })))
+const EnvironmentSection = lazy(() => import('@/features/settings/environment/EnvironmentSection').then((m) => ({ default: m.EnvironmentSection })))
+const HomeAssistantSection = lazy(() =>
+  import('@/features/settings/environment/HomeAssistantSection').then((m) => ({ default: m.HomeAssistantSection })),
+)
 const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').then((m) => ({ default: m.GeneralSection })))
 const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
 const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
@@ -92,6 +96,8 @@ const router = createBrowserRouter([
               { path: 'zonas', element: <ZonesSection /> },
               { path: 'ia', element: <DetectionSection /> },
               { path: 'comportamento', element: <BehaviorSection /> },
+              { path: 'ambiente', element: <EnvironmentSection /> },
+              { path: 'home-assistant', element: <HomeAssistantSection /> },
               { path: 'armazenamento', element: <StorageSection /> },
               { path: 'local', element: <GeneralSection /> },
               { path: 'usuarios', element: <UsersSection /> },

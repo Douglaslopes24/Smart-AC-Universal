@@ -7,7 +7,7 @@ import { AnalysisPage } from './AnalysisPage'
 
 const pages = [
   { to: '/analise', label: 'Movimento', icon: ChartColumn, permissions: ['analytics.view'] },
-  { to: '/analise/comportamento', label: 'Comportamento', icon: TriangleAlert, permissions: ['incidents.view'] },
+  { to: '/analise/comportamento', label: 'Acontecimentos', icon: TriangleAlert, permissions: ['incidents.view'] },
 ]
 
 export const AnalysisLayout = () => <TabbedPages title="Análise" pages={allowed(pages, useCan())} />

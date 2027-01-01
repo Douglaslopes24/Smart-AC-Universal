@@ -1,4 +1,7 @@
-"""Análise de uma câmera: recebe as imagens, decide quando chamar a IA e acompanha cada objeto em cena."""
+"""Análise de uma câmera: recebe as imagens, decide quando chamar a IA e acompanha cada objeto em cena.
+
+As mesmas imagens servem para observar o ambiente (fogo, fumaça e água): a câmera só é aberta uma vez.
+"""
 
 import asyncio
 import logging
@@ -18,6 +21,7 @@ from backend.detection.policy import WatchPlan
 from backend.detection.pool import AnalysisPool
 from backend.detection.visits import Scene, Visits
 from backend.detection.yolo import Detection, Shape
+from backend.environmental.lookout import Lookout
 from backend.tracking import look
 from backend.tracking.bytetrack import ByteTracker
 from backend.tracking.ground import Ground
@@ -58,13 +62,16 @@ class Watch:
     ) -> None:
         """``deliver`` é chamado a partir de outra linha de execução."""
         self.plan = plan
+        # Quem só observa o ambiente pode dividir a câmera com o Frigate.
+        self._key = plan.camera_id if plan.kinds else (plan.camera_id, "lookout")
         self.name = name
         self.shape = shape
         self.pool = pool
         self.detect = detect
         self.decoder = decoder
-        # Pode ser trocado a qualquer momento, sem recomeçar a análise.
+        # Podem ser trocados a qualquer momento, sem recomeçar a análise.
         self.ignored = Ignored()
+        self.lookout: Lookout | None = None
         # Aberto somente quando a câmera está respondendo.
         self.allowed = asyncio.Event()
         self.state = "waiting"
@@ -154,7 +161,7 @@ class Watch:
             finally:
                 self._source = None
                 self._samples.clear()
-            await asyncio.to_thread(self.pool.run_alone, self.plan.camera_id, self._finish)
+            await asyncio.to_thread(self.pool.run_alone, self._key, self._finish)
             failures = 1 if time.monotonic() - began > _HEALTHY_SECONDS else failures + 1
             if failures in (1, 10) or failures % 100 == 0:
                 logger.warning("A análise de %s foi interrompida: %s", self.name, error)
@@ -164,7 +171,7 @@ class Watch:
     async def stop(self) -> None:
         self._task.cancel()
         await asyncio.gather(self._task, return_exceptions=True)
-        await asyncio.to_thread(self.pool.run_alone, self.plan.camera_id, self._finish)
+        await asyncio.to_thread(self.pool.run_alone, self._key, self._finish)
 
     # ------------------------------------------------------------ imagens
 
@@ -174,11 +181,15 @@ class Watch:
         if frame.at < self._analysed_at:
             self._analysed_at = 0.0  # o relógio do computador foi acertado para trás
         motion = self._motion.look(frame.luma(self.shape), frame.at)
+        if self.lookout is not None:
+            self.lookout.receive(frame, self._motion.change)
+        if not self.plan.kinds:
+            return
         wait = min(self._check_every, _CHECK_USUAL) if motion == "usual" else self._check_every
         if motion != "new" and frame.at - self._analysed_at < wait:
             return
         self._analysed_at = frame.at
-        if not self.pool.submit(self.plan.camera_id, lambda: self._analyse(frame)):
+        if not self.pool.submit(self._key, lambda: self._analyse(frame)):
             self._dropped += 1
 
     def _analyse(self, frame: Frame) -> None:
@@ -215,6 +226,8 @@ class Watch:
     def _finish(self) -> None:
         """A imagem acabou: ninguém mais está à vista."""
         self._leave()
+        if self.lookout is not None:
+            self.lookout.forget()
         self._motion = MotionDetector()
         self._analysed_at, self._check_every = 0.0, _CHECK_EMPTY
 

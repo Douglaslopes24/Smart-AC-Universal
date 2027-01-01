@@ -187,7 +187,7 @@ test('avisa na hora em qualquer página, filtra e conta por zona', async () => {
     await page.getByLabel('Câmera', { exact: true }).selectOption({ label: NAME })
     await page.getByLabel('Zona', { exact: true }).selectOption({ label: 'Caminho' })
     await page.getByLabel('Nível').selectOption({ label: 'Suspeito ou mais' })
-    await page.getByLabel('Comportamento', { exact: true }).selectOption({ label: 'Entrada em área restrita' })
+    await page.getByLabel('Tipo', { exact: true }).selectOption({ label: 'Entrada em área restrita' })
     await until('só o que foi pedido', 15, async () => {
       const rules = await page.locator('[data-events] li').evaluateAll((all) => all.map((row) => row.dataset.event))
       return rules.length > 0 && rules.every((rule) => rule === 'intrusion')

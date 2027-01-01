@@ -1,21 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { History, MapPinned, SlidersHorizontal } from 'lucide-react'
+import { AlarmSmoke, History, MapPinned, SlidersHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Dialog, LoadError, Loading, Notice } from '@/components/ui'
 import { api, ApiError } from '@/lib/api'
-import { EVENT, levels, stages } from '@/lib/behavior'
+import { environmentStages, EVENT, eventPhoto, levels, stages } from '@/lib/behavior'
+import { isBurning, isEnvironmental } from '@/lib/environment'
 import { length, number, timeWithSeconds } from '@/lib/format'
 import { useLive } from '@/lib/realtime'
-import { CLIPS_KEY, replayLink } from '@/lib/recordings'
+import { clipFile, CLIPS_KEY, replayLink } from '@/lib/recordings'
 import { overtake } from '@/lib/refresh'
 import { useCan } from '@/lib/session'
 import type { BehaviorEvent, BehaviorNews, Clip } from '@/lib/types'
+import { photoComing, usePhoto } from '@/lib/use-photo'
 import { zoneKinds } from '@/lib/zones'
 import { SimulationBadge } from '../cameras/camera-status'
 import { ClipProgress } from '../recordings/clip-look'
 import { ClipVideo } from '../recordings/ClipVideo'
-import { EventPhoto, ExperimentalBadge, LevelLabel } from './event-look'
+import { EventPhoto, ExperimentalBadge, LevelLabel, sourceOf } from './event-look'
 import { eventTime } from './EventRow'
 
 /** A gravação abre um pouco antes, para dar tempo de ver como começou. */
@@ -38,6 +40,28 @@ function Video({ event }: { event: BehaviorEvent }) {
       <ClipProgress status={clip.status} error={clip.error} />
       {clip.status !== 'failed' && <p className="text-sm text-soft">O vídeo inclui o que vem depois do acontecimento. Ele aparece aqui quando ficar pronto.</p>}
     </div>
+  )
+}
+
+/** A imagem inteira do momento, com um contorno no que chamou a atenção. */
+function Scene({ event }: { event: BehaviorEvent }) {
+  const can = useCan()
+  const { box, clip_id } = event
+  const src = clip_id && (can('recordings.view') ? clipFile(clip_id, 'photo.jpg') : eventPhoto(event.id))
+  const photo = usePhoto(src, photoComing(event.occurred_at))
+  if (!src || photo.missing) return null
+  return (
+    <figure className="relative overflow-hidden rounded-field bg-black">
+      <img {...photo.image} alt={`Imagem da câmera ${event.camera_name}`} className={photo.open ? 'w-full' : 'absolute size-px opacity-0'} />
+      {!photo.open && <p className="grid aspect-video place-items-center p-4 text-center text-sm text-white/70">A foto do momento aparece aqui em instantes.</p>}
+      {box && photo.open && (
+        <span
+          data-region
+          className="absolute rounded-[4px] border-2 border-white shadow-[0_0_0_2px_rgb(0_0_0/0.6),inset_0_0_0_2px_rgb(0_0_0/0.6)]"
+          style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${box[2] * 100}%`, height: `${box[3] * 100}%` }}
+        />
+      )}
+    </figure>
   )
 }
 
@@ -78,7 +102,9 @@ const action = 'inline-flex min-h-11 items-center gap-2 rounded-field border bor
 function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: number) => void }) {
   const can = useCan()
   const replayAt = Date.parse(event.occurred_at) - LEAD_MS
-  const { details, stage, level, zone_id, zone_kind, zone_name, camera_id } = event
+  const { details, stage, level, zone_id, zone_kind, zone_name, camera_id, sensor_name } = event
+  const around = isEnvironmental(event)
+  const situation = (around ? environmentStages : stages)[stage]
   const seconds = (Date.parse(event.ended_at) - Date.parse(event.started_at)) / 1000
   const video = event.clip_id !== null && can('recordings.view')
   return (
@@ -88,9 +114,15 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
           Este reconhecimento ainda não foi validado o bastante. Confira a imagem antes de agir.
         </Notice>
       )}
+      {event.active && isBurning(event) && (
+        <Notice tone="critical" title="Confira agora">
+          Se houver fogo, fumaça ou gás, saia do local e ligue 193, o número dos bombeiros.
+        </Notice>
+      )}
+      {around && <Scene event={event} />}
       {video && <Video event={event} />}
-      <div className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
-        <EventPhoto event={event} whole className="aspect-[3/4] w-full rounded-field" />
+      <div className={around ? undefined : 'grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]'}>
+        {!around && <EventPhoto event={event} whole className="aspect-[3/4] w-full rounded-field" />}
         <div className="grid gap-3">
           <p>{event.text}</p>
           <p className="flex flex-wrap items-center gap-2">
@@ -104,31 +136,45 @@ function Body({ event, onReplay }: { event: BehaviorEvent; onReplay?: (at: numbe
         </div>
       </div>
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Fact label="Situação" hint={stages[stage].hint}>
-          {stages[stage].label}
-        </Fact>
+        {/* Um sensor não suspeita: ele acionou ou não. */}
+        {!(around && sensor_name) && (
+          <Fact label="Situação" hint={situation.hint}>
+            {situation.label}
+          </Fact>
+        )}
         <Fact label="Nível" hint={levels[level].hint}>
           {levels[level].label}
         </Fact>
         <Fact label="Duração">{event.active ? 'Em andamento' : length(seconds)}</Fact>
         {zone_name && <Fact label={zone_kind ? zoneKinds[zone_kind].label : 'Zona'}>{zone_name}</Fact>}
+        {around && event.environment_name && <Fact label="Ambiente">{event.environment_name}</Fact>}
       </dl>
+      {around && !sensor_name && (
+        <p className="text-sm text-soft">A câmera ajuda a perceber mais cedo, mas não substitui um detector certificado.</p>
+      )}
       {details.passes && details.passes.length > 1 && <Passes event={event} passes={details.passes} />}
-      {camera_id && (
+      {(camera_id || sensor_name) && (
         <div className="flex flex-wrap justify-end gap-2">
+          {sensor_name && can('settings.manage') && (
+            <Link to="/configuracoes/ambiente" className={action}>
+              <AlarmSmoke aria-hidden className="size-4" />
+              Ver os sensores
+            </Link>
+          )}
           {zone_id && can('zones.manage') && (
             <Link to={`/cameras/${camera_id}/zonas?zona=${zone_id}`} className={action}>
               <MapPinned aria-hidden className="size-4" />
               Ajustar a zona
             </Link>
           )}
-          {!zone_id && can('cameras.manage') && (
+          {camera_id && !sensor_name && !zone_id && can('cameras.manage') && (
             <Link to={`/configuracoes/cameras/${camera_id}`} className={action}>
               <SlidersHorizontal aria-hidden className="size-4" />
               Ajustar a câmera
             </Link>
           )}
-          {can('recordings.view') &&
+          {camera_id &&
+            can('recordings.view') &&
             (onReplay ? (
               <Button variant="primary" icon={History} onClick={() => onReplay(replayAt)}>
                 Ver na gravação
@@ -182,7 +228,7 @@ export function EventDialog({
       open={id !== null}
       onClose={onClose}
       title={event?.title ?? 'Acontecimento'}
-      description={event && `${event.camera_name}, ${eventTime(event.occurred_at)}`}
+      description={event && `${sourceOf(event)}, ${eventTime(event.occurred_at)}`}
       wide
     >
       {event && !gone ? (

@@ -12,6 +12,7 @@ from backend.cameras.brands import BRANDS, channel_url
 from backend.cameras.go2rtc import CameraUnreachableError, StreamState, explain
 from backend.cameras.sources import Source
 from backend.cameras.supervisor import IDLE_PROBE_SECONDS, STALL_SECONDS, WRONG_PASSWORD_SECONDS, Watched
+from backend.core.hosts import InvalidAddressError
 from backend.core.ids import uuid7
 from tests.fakes.onvif_device import LIE, DiscoveryResponder, FakeRecorder
 
@@ -35,7 +36,7 @@ def test_credentials_are_separated_from_the_address():
     ],
 )  # fmt: skip
 def test_addresses_that_are_not_a_camera_are_refused(url):
-    with pytest.raises(urls.InvalidUrlError):
+    with pytest.raises(InvalidAddressError):
         urls.parse(url)
 
 

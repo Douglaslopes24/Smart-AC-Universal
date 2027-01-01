@@ -31,6 +31,7 @@ LABELS = {
     "recorder": "Gravador",
     "vision": "Análise de imagens",
     "engine": "Análise de comportamento",
+    "integrations": "Integrações",
     "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }

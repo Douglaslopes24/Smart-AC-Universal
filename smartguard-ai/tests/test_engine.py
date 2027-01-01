@@ -76,9 +76,9 @@ async def send(app, camera_id, scenes: list[dict]) -> None:
 
 async def read_on(worker: EngineWorker, count: int | None = None) -> None:
     """Lê o que houver a partir de onde está, ou só as próximas ``count`` mensagens."""
-    for message_id, fields in await worker.redis.xrange(STREAM, min=f"({worker.position}", count=count):
+    for message_id, fields in await worker.redis.xrange(STREAM, min=f"({worker.positions[STREAM]}", count=count):
         worker._hear(fields)
-        worker.position = message_id
+        worker.positions[STREAM] = message_id
 
 
 async def rows(app, model=BehaviorEvent) -> list:
@@ -195,7 +195,7 @@ async def test_nothing_is_lost_while_the_database_is_down(app, admin, engine, mo
     await worker.save()
     (event,) = await rows(app)
     assert (event.rule, event.stage, event.active) == ("intrusion", "confirmed", False)
-    assert await app.state.redis.hget(STATE_KEY, "position") == worker.position
+    assert await app.state.redis.hget(STATE_KEY, "position") == worker.positions[STREAM]
 
 
 async def test_what_was_open_is_closed_or_continues(app, admin, engine):
@@ -227,10 +227,10 @@ async def test_a_memory_from_another_version_is_discarded(app, admin, engine, ca
     first = await engine()
     await read_on(first, 60)
     await first.save()
-    position = first.position
+    positions = first.positions
     await app.state.redis.hset(STATE_KEY, str(camera_id), '{"subjects": {"x": {"de": "outra versão"}}}')
     second = await engine()
-    assert second.position == position
+    assert second.positions == positions
     assert "foi descartada" in caplog.text
     await read_on(second)
     await second.save()
@@ -239,7 +239,7 @@ async def test_a_memory_from_another_version_is_discarded(app, admin, engine, ca
     assert len(await rows(app, Clip)) == 1
     await app.state.redis.hset(STATE_KEY, "version", "antiga")
     third = await engine()
-    assert third.position == second.position
+    assert third.positions == second.positions
     assert not third.scenes[str(camera_id)].memory.heard
 
 
@@ -270,7 +270,7 @@ async def test_cameras_and_zones_may_disappear_at_any_time(app, admin, engine):
     assert not await rows(app, ZoneVisit)
     worker._snapshot_at = float("-inf")
     await worker.save()
-    assert set(await app.state.redis.hkeys(STATE_KEY)) == {"position", "version", str(gate)}
+    assert set(await app.state.redis.hkeys(STATE_KEY)) == {"position", "around", "version", str(gate)}
 
 
 async def test_a_zone_drawn_now_is_watched_without_a_restart(app, admin, engine):
@@ -498,7 +498,7 @@ async def test_the_store_keeps_the_most_important_news(app, admin, engine):
     assert [(item.news, item.event.active, item.clip is not None) for item in saved] == [("new", False, True)]
     # Lido de novo desde o começo, não é mais novidade.
     again = EventStore(app.state.db)
-    worker.store, worker.position = again, "0"
+    worker.store, worker.positions[STREAM] = again, "0"
     worker.scenes.clear()
     await worker.load()
     await read_on(worker)

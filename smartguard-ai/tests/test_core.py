@@ -1,5 +1,8 @@
 import json
 import logging
+import os
+import subprocess
+import sys
 import uuid
 
 import pytest
@@ -83,3 +86,29 @@ def test_nvidia_smi_parsing():
     assert first["percent"] == 37
     assert first["memory_total"] == 12288 * 1024**2
     assert second["percent"] is None
+
+
+def test_the_panel_knows_every_setting_and_carries_no_model_library():
+    """Cada módulo registra os próprios ajustes ao ser importado: o servidor do painel precisa conhecer todos.
+
+    Ele roda sem as bibliotecas de IA. A conferência é em um processo limpo, porque os outros testes as carregam.
+    """
+    code = """
+import json, sys
+import backend.api.app, backend.behavior.worker, backend.integrations.worker
+from backend.cameras.options import OPTIONS
+from backend.system.settings import SECTIONS
+heavy = {"numpy", "cv2", "openvino", "onnxruntime", "lap"} & {name.partition(".")[0] for name in sys.modules}
+print(json.dumps([sorted(SECTIONS), sorted(OPTIONS), sorted(heavy)]))
+"""
+    environment = {
+        **os.environ, "SMARTGUARD_ENVIRONMENT": "test", "SMARTGUARD_SECRET_KEY": "0123456789abcdef" * 4,
+        "SMARTGUARD_DATABASE_URL": "postgresql://x:x@127.0.0.1/x", "SMARTGUARD_REDIS_URL": "redis://127.0.0.1",
+    }  # fmt: skip
+    answer = subprocess.run(
+        [sys.executable, "-c", code], env=environment, capture_output=True, text=True, check=True
+    )
+    sections, options, heavy = json.loads(answer.stdout)
+    assert sections == ["behavior", "detection", "environment", "general", "recording"]
+    assert options == ["behavior", "detection", "environment", "recording"]
+    assert heavy == []

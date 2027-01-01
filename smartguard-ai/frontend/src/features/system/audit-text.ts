@@ -55,6 +55,18 @@ export function describeAudit({ action, username, details }: AuditEntry): string
       return `${who} mudou a análise de imagens da câmera ${name}`
     case 'camera.behavior_updated':
       return `${who} mudou o que é observado na câmera ${name}`
+    case 'camera.environment_updated':
+      return `${who} mudou a busca por fogo, fumaça e água na câmera ${name}`
+    case 'integration.updated':
+      return details.enabled === false ? `${who} desligou a conexão com o Home Assistant` : `${who} configurou a conexão com o Home Assistant`
+    case 'integration.deleted':
+      return `${who} apagou a conexão com o Home Assistant`
+    case 'sensor.created':
+      return `${who} cadastrou o sensor ${name}`
+    case 'sensor.updated':
+      return `${who} alterou o sensor ${name}`
+    case 'sensor.deleted':
+      return `${who} excluiu o sensor ${name}`
     case 'zone.created':
       return `${who} criou a zona ${name}${place}`
     case 'zone.updated':

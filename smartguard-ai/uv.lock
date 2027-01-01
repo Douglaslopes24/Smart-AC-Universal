@@ -1012,6 +1012,7 @@ dependencies = [
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1061,6 +1062,7 @@ requires-dist = [
     { name = "redis", specifier = ">=8.2,<9" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10,<2.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58,<1" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 provides-extras = ["vision", "nvidia"]
 

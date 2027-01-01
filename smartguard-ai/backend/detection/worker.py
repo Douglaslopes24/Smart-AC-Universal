@@ -1,4 +1,7 @@
-"""Serviço ``vision``: procura pessoas, veículos e animais nas câmeras e acompanha cada um enquanto está à vista.
+"""Serviço ``vision``: tudo o que precisa olhar para a imagem.
+
+Procura pessoas, veículos e animais nas câmeras e acompanha cada um enquanto está à vista. Procura também fogo,
+fumaça e água, e conta ao serviço ``engine`` o que viu em cada pedaço da imagem.
 
 Roda separado da gravação e do painel. Se ele parar ou ficar sem processador, as câmeras continuam gravando.
 """
@@ -9,6 +12,7 @@ import logging
 import os
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -27,13 +31,18 @@ from backend.database.models import Camera, Zone
 from backend.detection.catalog import kinds_of
 from backend.detection.frigate import NOT_INSTALLED, Frigate, FrigateWatch
 from backend.detection.models import Model, available
-from backend.detection.policy import DetectionSettings, WatchPlan, plan_for
+from backend.detection.policy import DetectionSettings, WatchPlan, lookout_plan, plan_for
 from backend.detection.pool import AnalysisPool
 from backend.detection.runtime import open_runtime
 from backend.detection.state import ENGINE_KEY, GROUND_KEY, STREAM, STREAM_LENGTH, STREAM_SECONDS, board
 from backend.detection.visits import Scene
 from backend.detection.watch import Watch
-from backend.detection.yolo import Detection, Shape, YoloDetector
+from backend.detection.yolo import Detection, Shape, YoloDetector, analysis_shape
+from backend.environmental import state as environment
+from backend.environmental.catalog import HAZARDS, Hazard
+from backend.environmental.lookout import Lookout, Sighting
+from backend.environmental.model import HazardModel
+from backend.environmental.policy import EnvironmentSettings, watched
 from backend.system import settings as system_settings
 from backend.tracking.ground import Ground
 from backend.tracking.store import TrackStore
@@ -53,7 +62,23 @@ _OFF: dict[str, Any] = {"since": None, "detail": None, "fps": None, "analysed": 
 
 def _ignored_area(zone: Zone) -> Area:
     points = tuple((float(x), float(y)) for x, y in zone.points)
-    return Area(points, kinds_of(zone.objects), stored(zone.schedules))
+    hazards = frozenset(HAZARDS).intersection(zone.objects)
+    return Area(points, kinds_of(zone.objects) | hazards, stored(zone.schedules))
+
+
+def _sign(state: dict[str, Any]) -> tuple[str | None, ...]:
+    """O que precisa aparecer na hora para quem olha o painel. As medidas mudam sempre e esperam."""
+    around = state["around"] or {}
+    return state["state"], state["detail"], around.get("state"), around.get("detail")
+
+
+@dataclass(frozen=True, slots=True)
+class Around:
+    """O que observar no ambiente em uma câmera."""
+
+    name: str
+    plan: WatchPlan
+    hazards: frozenset[Hazard]
 
 
 def workers_for(cores: int) -> int:
@@ -78,6 +103,15 @@ class VisionWorker(Worker):
         self.ignored: dict[UUID, tuple[Area, ...]] = {}
         self.known: set[UUID] = set()
         self.watches: dict[UUID, Watch | FrigateWatch] = {}
+        # Ambiente: o que observar, com que modelo, e as câmeras abertas só para isso.
+        self.around: dict[UUID, Around] = {}
+        self.hazards: Model | None = None
+        self.examiner: HazardModel | None = None
+        self.hazards_problem: str | None = None
+        self.lookouts: dict[UUID, Watch] = {}
+        self._sightings: asyncio.Queue[Sighting] = asyncio.Queue()
+        self._examined_on: str | None = None
+        self._hazards_tried_at = float("-inf")
         self.grounds: dict[UUID, Ground] | None = None
         self.wake = asyncio.Event()
         self._scenes: asyncio.Queue[Scene] = asyncio.Queue()
@@ -86,7 +120,7 @@ class VisionWorker(Worker):
         self._zone = ZoneInfo("UTC")
         self._model_tried_at = float("-inf")
         self._opened: tuple[str, str] | None = None
-        self._reported: dict[UUID, tuple[str, str | None]] = {}
+        self._reported: dict[UUID, tuple[str | None, ...]] = {}
         self._told: dict[str, Any] = {}
         self._written_at = 0.0
         self._counts: dict[UUID, dict[str, int]] = {}
@@ -95,12 +129,14 @@ class VisionWorker(Worker):
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
-        self.models = await asyncio.to_thread(
-            available, self.settings.models_dir, self.settings.data_dir / "models"
-        )
+        folders = (self.settings.models_dir, self.settings.data_dir / "models")
+        self.models = await asyncio.to_thread(available, *folders)
+        hazards = await asyncio.to_thread(available, *folders, family="environment")
+        self.hazards = next(iter(hazards.values()), None)
         async with asyncio.TaskGroup() as group:
             group.create_task(self._listen())
             group.create_task(self._publish())
+            group.create_task(self._publish_sightings())
             group.create_task(self.every(_FOLLOW_SECONDS, self.follow, wake=self.wake, slowest=10))
             group.create_task(self.every(_GROUND_SECONDS, self.save_grounds))
             group.create_task(self.every(60, self.forget_old_scenes))
@@ -126,7 +162,8 @@ class VisionWorker(Worker):
                 await asyncio.sleep(2)
 
     async def cleanup(self) -> None:
-        watches, self.watches = [*self.watches.values()], {}
+        watches, self.watches = [*self.watches.values(), *self.lookouts.values()], {}
+        self.lookouts = {}
         await asyncio.gather(*(watch.stop() for watch in watches), *self._retiring, return_exceptions=True)
         # As últimas passagens são entregues pelas outras linhas de execução neste instante.
         await asyncio.sleep(0)
@@ -183,6 +220,37 @@ class VisionWorker(Worker):
         runtime, warning = open_runtime(model.path, self.pool.workers, self.options.device)
         return YoloDetector(model, runtime), warning
 
+    async def _open_examiner(self) -> None:
+        """Carrega o modelo do ambiente. Ele é independente do outro: a falta de um não impede o uso do outro."""
+        if self._examined_on == self.options.device and (
+            self.examiner is not None or time.monotonic() - self._hazards_tried_at < _RETRY_MODEL_SECONDS
+        ):
+            return
+        self._examined_on, self._hazards_tried_at = self.options.device, time.monotonic()
+        model = self.hazards
+        if model is None:
+            self.hazards_problem = "O modelo que reconhece fogo, fumaça e água não está instalado."
+            logger.error(self.hazards_problem)
+            return
+        try:
+            self.examiner = await asyncio.to_thread(self._load_examiner, model)
+        except Exception as exc:
+            self.hazards_problem = f"O modelo {model.card.title} não pôde ser carregado."
+            logger.error("%s %s", self.hazards_problem, exc)
+            return
+        self.hazards_problem = None
+        logger.info("Modelo %s pronto em %s", model.card.name, self.examiner.runtime.device)
+
+    def _load_examiner(self, model: Model) -> HazardModel:
+        model.verify()
+        runtime, _ = open_runtime(model.path, self.pool.workers, self.options.device)
+        return HazardModel(model, runtime)
+
+    def _examine(self, image: np.ndarray) -> np.ndarray:
+        if self.examiner is None:
+            raise RuntimeError("Modelo ainda não carregado")
+        return self.examiner.examine(image)
+
     def _detect(self, image: np.ndarray, shape: Shape, wanted: Iterable[str]) -> list[Detection]:
         detector = self.detector
         if detector is None:
@@ -194,25 +262,32 @@ class VisionWorker(Worker):
     async def load(self) -> None:
         async with self.db.session() as session:
             self.options = await system_settings.load(session, "detection", DetectionSettings)
+            hazards = await system_settings.load(session, "environment", EnvironmentSettings)
             timezone = (await system_settings.load_general(session)).timezone
             ignored: dict[UUID, tuple[Area, ...]] = {}
             for zone in await session.scalars(select(Zone).where(Zone.kind == "ignore", Zone.enabled)):
                 ignored[zone.camera_id] = (*ignored.get(zone.camera_id, ()), _ignored_area(zone))
             cameras = list(await session.scalars(select(Camera)))
-            plans = {}
+            plans, around = {}, {}
             for camera in cameras:
+                wanted = frozenset(watched(camera)) if hazards.enabled else frozenset[Hazard]()
                 try:
                     plan = plan_for(camera, self.settings.go2rtc_rtsp_url)
+                    alone = lookout_plan(camera, self.settings.go2rtc_rtsp_url) if wanted else None
                 except (KeyError, SecretUnreadableError):
                     continue  # o serviço de câmeras já mostra o motivo
                 if plan is not None:
                     plans[camera.id] = (camera.name, plan)
-        self.plans, self.known = plans, {camera.id for camera in cameras}
+                if alone is not None:
+                    around[camera.id] = Around(camera.name, alone, wanted)
+        self.plans, self.around, self.known = plans, around, {camera.id for camera in cameras}
         self.ignored = ignored
         if timezone != self._zone.key:
             self._zone = ZoneInfo(timezone)
-            for watch in self.watches.values():
+            for watch in (*self.watches.values(), *self.lookouts.values()):
                 watch.ignored = Ignored(watch.ignored.areas, self._clock)
+                if isinstance(watch, Watch) and watch.lookout is not None:
+                    watch.lookout.ignored = Ignored(watch.ignored.areas, self._clock)
         self._reload, self._loaded_at = False, time.monotonic()
 
     async def follow(self) -> None:
@@ -244,8 +319,38 @@ class VisionWorker(Worker):
             watch.name = name
             if watch.ignored.areas != (areas := self.ignored.get(camera_id, ())):
                 watch.ignored = Ignored(areas, self._clock)
+        await self._look_around()
         await self._allow()
         await self._report()
+
+    async def _look_around(self) -> None:
+        """Põe o modelo do ambiente nas câmeras já abertas pela detecção, e abre as outras só para isso."""
+        if self.around:
+            await self._open_examiner()
+        wanted = self.around if self.examiner is not None else {}
+        alone = {i: item for i, item in wanted.items() if not isinstance(self.watches.get(i), Watch)}
+        for camera_id, watch in list(self.lookouts.items()):
+            if camera_id not in alone or alone[camera_id].plan != watch.plan:
+                self._retire(self.lookouts.pop(camera_id))
+        for camera_id, item in alone.items():
+            if camera_id not in self.lookouts:
+                shape = analysis_shape(item.plan.aspect, item.plan.longest)
+                self.lookouts[camera_id] = Watch(
+                    item.plan, item.name, shape, self.pool, self._detect, lambda scene: None,
+                    decoder=self.settings.decoder,
+                )  # fmt: skip
+            self.lookouts[camera_id].name = item.name
+        for camera_id, watch in (*self.watches.items(), *self.lookouts.items()):
+            if not isinstance(watch, Watch):
+                continue
+            if camera_id not in wanted:
+                watch.lookout = None
+                continue
+            if watch.lookout is None:
+                watch.lookout = Lookout(camera_id, watch.shape, self.pool, self._examine, self._sight)
+            watch.lookout.hazards = wanted[camera_id].hazards
+            if watch.lookout.ignored.areas != (areas := self.ignored.get(camera_id, ())):
+                watch.lookout.ignored = Ignored(areas, self._clock)
 
     def _clock(self, seconds: float) -> datetime:
         return datetime.fromtimestamp(seconds, tz=self._zone)
@@ -262,8 +367,9 @@ class VisionWorker(Worker):
         )  # fmt: skip
 
     def _retire(self, watch: Watch | FrigateWatch) -> None:
-        # A numeração segue de onde parou: trocar um ajuste não pode dar a alguém o número de outra pessoa.
-        self._numbers[watch.plan.camera_id] = watch.next_number
+        if watch.plan.kinds:
+            # A numeração segue de onde parou: trocar um ajuste não pode dar a alguém o número de outra pessoa.
+            self._numbers[watch.plan.camera_id] = watch.next_number
         job = asyncio.create_task(watch.stop())
         self._retiring.add(job)
         job.add_done_callback(self._retiring.discard)
@@ -284,7 +390,7 @@ class VisionWorker(Worker):
             statuses = await cameras_state.board.read_all(self.redis)
         except (RedisError, OSError):
             return
-        for camera_id, watch in self.watches.items():
+        for camera_id, watch in (*self.watches.items(), *self.lookouts.items()):
             status = statuses.get(str(camera_id), cameras_state.UNKNOWN)["status"]
             if status in ("online", "unknown"):
                 watch.allowed.set()
@@ -305,7 +411,9 @@ class VisionWorker(Worker):
                 states[camera_id] = {**_OFF, "state": "error" if problem else "starting", "detail": problem}
             else:
                 states[camera_id] = {**_OFF, "state": "off"}
-        changed = {i: s for i, s in states.items() if self._reported.get(i) != (s["state"], s["detail"])}
+            states[camera_id]["around"] = self._around_of(camera_id)
+        signs = {camera_id: _sign(state) for camera_id, state in states.items()}
+        changed = {i: s for i, s in states.items() if self._reported.get(i) != signs[i]}
         same_cameras = set(states) == set(self._reported)
         if changed or not same_cameras or time.monotonic() - self._written_at > _WRITE_SECONDS:
             await board.write(self.redis, states)
@@ -314,7 +422,7 @@ class VisionWorker(Worker):
             self._written_at = time.monotonic()
         for camera_id, value in changed.items():
             await self.bus.publish("track.status", {"id": camera_id, **value})
-        self._reported = {i: (s["state"], s["detail"]) for i, s in states.items()}
+        self._reported = signs
         # Ligar, desligar, trocar de modelo ou falhar aparece na hora. A carga muda sempre e fica para a consulta.
         engine = self._engine()
         told = {key: value for key, value in engine.items() if key not in ("load", "at")}
@@ -322,6 +430,22 @@ class VisionWorker(Worker):
             await self.redis.set(ENGINE_KEY, dumps(engine), ex=60)
             await self.bus.publish("track.engine", engine)
             self._told = told
+
+    def _around_of(self, camera_id: UUID) -> dict[str, Any] | None:
+        """Como vai a observação do ambiente nesta câmera."""
+        if camera_id not in self.around:
+            return None
+        if self.hazards_problem:
+            return {"state": "error", "detail": self.hazards_problem, "peaks": {}}
+        watch = self.lookouts.get(camera_id) or self.watches.get(camera_id)
+        lookout = watch.lookout if isinstance(watch, Watch) else None
+        if watch is None or lookout is None:
+            return {"state": "starting", "detail": None, "peaks": {}}
+        if camera_id in self.lookouts:
+            watch.refresh()
+        now = watch.public()
+        state = "error" if lookout.broken else "active" if now["state"] == "late" else now["state"]
+        return {"state": state, "detail": now["detail"] if state == "waiting" else None, "peaks": lookout.peaks}
 
     def _engine(self) -> dict[str, Any]:
         detector = self.detector
@@ -335,6 +459,12 @@ class VisionWorker(Worker):
                 {"name": model.card.name, "title": model.card.title, "license": model.card.license}
                 for model in self.models.values()
             ],
+            "environment": {
+                "model": self.hazards.card.name if self.hazards else None,
+                "title": self.hazards.card.title if self.hazards else None,
+                "license": self.hazards.card.license if self.hazards else None,
+                "ready": self.examiner is not None, "problem": self.hazards_problem,
+            },
             # Nulo quando o Frigate não faz parte desta instalação.
             "frigate": self.frigate.public() if self.frigate else None,
         }  # fmt: skip
@@ -367,6 +497,19 @@ class VisionWorker(Worker):
                 logger.debug("Resultado não publicado: %s", exc)
             await self._announce(scene)
 
+    def _sight(self, sighting: Sighting) -> None:
+        """Chamado pelas linhas de análise."""
+        self._loop.call_soon_threadsafe(self._sightings.put_nowait, sighting)
+
+    async def _publish_sightings(self) -> None:
+        while True:
+            sighting = await self._sightings.get()
+            fields = {"c": str(sighting.camera_id), "d": dumps(sighting.message())}
+            try:
+                await self.redis.xadd(environment.STREAM, fields, maxlen=environment.STREAM_LENGTH)
+            except (RedisError, OSError) as exc:
+                logger.debug("Observação do ambiente não publicada: %s", exc)
+
     async def _announce(self, scene: Scene) -> None:
         """Avisa o painel só quando a quantidade de objetos em cena muda."""
         counts: dict[str, int] = {}
@@ -379,6 +522,8 @@ class VisionWorker(Worker):
     async def forget_old_scenes(self) -> None:
         oldest = round((time.time() - STREAM_SECONDS) * 1000)
         await self.redis.xtrim(STREAM, minid=oldest, approximate=False)
+        oldest = round((time.time() - environment.STREAM_SECONDS) * 1000)
+        await self.redis.xtrim(environment.STREAM, minid=oldest)
 
     async def expire(self) -> None:
         removed = await self.store.expire(self.options.history_days)

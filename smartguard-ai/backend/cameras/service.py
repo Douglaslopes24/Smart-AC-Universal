@@ -11,6 +11,7 @@ from backend.cameras import urls
 from backend.cameras.sources import Kind, camera_url
 from backend.core.config import Settings
 from backend.core.crypto import SecretUnreadableError, decrypt, encrypt
+from backend.core.hosts import InvalidAddressError
 from backend.database.models import Camera, Environment
 
 # Nome do serviço de simulação no Docker Compose.
@@ -68,7 +69,7 @@ def apply_source(
             raise FieldError(field, "Digite o endereço completo, com a senha no lugar dos pontos.")
         try:
             clean, user, secret = urls.parse(value)
-        except urls.InvalidUrlError as exc:
+        except InvalidAddressError as exc:
             raise FieldError(field, str(exc)) from exc
         setattr(camera, f"{field}_encrypted", seal(clean))
         # Credenciais coladas junto com o endereço vão para os campos próprios.

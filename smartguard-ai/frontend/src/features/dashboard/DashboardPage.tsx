@@ -4,6 +4,7 @@ import { CamerasPanel } from './CamerasPanel'
 import { EventsPanel } from './EventsPanel'
 import { MovementPanel } from './MovementPanel'
 import { RecordingPanel } from './RecordingPanel'
+import { SensorsPanel } from './SensorsPanel'
 import { ServerPanel, ServicesPanel } from './ServerPanel'
 import { useOverview } from './use-overview'
 
@@ -18,6 +19,7 @@ export function DashboardPage() {
         <div className="grid gap-4 xl:gap-5">
           <CamerasPanel />
           {can('incidents.view') && <EventsPanel />}
+          {can('live.view') && <SensorsPanel />}
           <MovementPanel />
           <RecordingPanel />
           <ServerPanel overview={overview} />

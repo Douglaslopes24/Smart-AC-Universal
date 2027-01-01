@@ -15,6 +15,7 @@ from backend.auth import audit
 from backend.auth.permissions import Permission
 from backend.database.models import Camera, Zone
 from backend.detection.catalog import GROUPS, Group
+from backend.environmental.catalog import HAZARDS, Hazard
 from backend.risk_engine.levels import Level
 from backend.zones import geometry
 from backend.zones.catalog import ZONE_KINDS, Kind, Sensitivity, Side
@@ -38,7 +39,8 @@ class ZoneIn(Input):
     kind: Kind
     points: list[tuple[Share, Share]] = Field(max_length=32)
     enabled: bool = True
-    objects: list[Group] = Field(default=["person"], min_length=1)
+    # Fogo, fumaça e água só fazem sentido em uma zona ignorada: uma churrasqueira, uma chaminé, uma piscina.
+    objects: list[Group | Hazard] = Field(default=["person"], min_length=1)
     max_seconds: int | None = Field(default=None, ge=5, le=86_400)
     side: Side | None = None
     heading: int | None = Field(default=None, ge=0, le=359)
@@ -70,8 +72,12 @@ class ZoneIn(Input):
 
     @field_validator("objects")
     @classmethod
-    def _ordered(cls, value: list[Group]) -> list[Group]:
-        return [group for group in GROUPS if group in value]
+    def _ordered(cls, value: list[Group | Hazard], info: ValidationInfo) -> list[Group | Hazard]:
+        known = (*GROUPS, *HAZARDS) if info.data.get("kind") == "ignore" else GROUPS
+        chosen: list[Group | Hazard] = [item for item in known if item in value]
+        if not chosen:
+            raise ValueError("Escolha pelo menos um tipo de objeto.")
+        return chosen
 
     @model_validator(mode="after")
     def _only_what_applies(self) -> "ZoneIn":
@@ -93,7 +99,7 @@ class ZoneOut(Output):
     kind: Kind
     points: list[tuple[float, float]]
     enabled: bool
-    objects: list[Group]
+    objects: list[Group | Hazard]
     max_seconds: int | None
     side: Side | None
     heading: int | None

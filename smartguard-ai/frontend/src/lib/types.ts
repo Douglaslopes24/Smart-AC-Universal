@@ -334,6 +334,16 @@ export type DetectionState = 'active' | 'late' | 'starting' | 'waiting' | 'off' 
 /** Quantos objetos de cada tipo, por exemplo ``{ person: 2, car: 1 }``. */
 export type Counts = Record<string, number>
 
+export type Hazard = 'fire' | 'smoke' | 'water'
+
+/** Como vai a busca por fogo, fumaça e água em uma câmera. */
+export interface HazardSearch {
+  state: 'starting' | 'waiting' | 'active' | 'error'
+  detail: string | null
+  /** De 0 a 1, o ponto da última imagem mais parecido com cada perigo procurado. */
+  peaks: Partial<Record<Hazard, number>>
+}
+
 export interface CameraAnalysis {
   state: DetectionState
   since: string | null
@@ -344,6 +354,8 @@ export interface CameraAnalysis {
   /** Tempo de cada análise, em milissegundos. */
   ms: number | null
   counts: Counts
+  /** ``null`` quando a câmera não procura nenhum perigo do ambiente. */
+  around: HazardSearch | null
 }
 
 export interface AnalysisEngine {
@@ -360,6 +372,8 @@ export interface AnalysisEngine {
   models: { name: string; title: string; license: string }[]
   /** ``null`` quando o Frigate não faz parte da instalação. */
   frigate: { online: boolean; version: string | null } | null
+  /** O modelo que procura fogo, fumaça e água. */
+  environment: { model: string | null; title: string | null; license: string | null; ready: boolean; problem: string | null }
 }
 
 export interface AnalysisStatus {
@@ -464,6 +478,8 @@ export interface CameraDetection {
 
 export type Level = 'info' | 'attention' | 'suspect' | 'critical'
 export type ZoneKind = 'protected' | 'watch' | 'ignore' | 'access' | 'line' | 'dwell' | 'entry' | 'exit'
+/** Uma zona ignorada também pode esconder fogo, fumaça e água: um fogão, uma piscina. */
+export type ZoneObject = ObjectGroup | Hazard
 /** De 0 a 1, a partir do canto superior esquerdo da imagem. */
 export type Point = [number, number]
 /** Lado permitido de uma linha. A fica à esquerda de quem a percorre do primeiro ao último ponto. */
@@ -481,7 +497,7 @@ export interface ZoneDraft {
   kind: ZoneKind
   points: Point[]
   enabled: boolean
-  objects: ObjectGroup[]
+  objects: ZoneObject[]
   max_seconds: number | null
   side: Side | null
   /** Graus na imagem: 0 é a direita e 90 é em direção à câmera. */
@@ -522,8 +538,12 @@ export type Stage = 'detection' | 'suspicion' | 'confirmed'
 
 export interface BehaviorEvent {
   id: string
+  /** Um sensor sem câmera por perto só tem o nome dele. */
   camera_id: string | null
-  camera_name: string
+  camera_name: string | null
+  sensor_id: string | null
+  sensor_name: string | null
+  environment_name: string | null
   is_simulation: boolean
   zone_id: string | null
   zone_name: string | null
@@ -534,18 +554,22 @@ export interface BehaviorEvent {
   experimental: boolean
   notify: boolean
   kind: string
-  track_id: string
+  track_id: string | null
   started_at: string
   occurred_at: string
   ended_at: string
   active: boolean
   confirmed_at: string | null
-  box: [number, number, number, number] | null
-  details: Record<string, unknown> & { passes?: [string, number][] }
+  box: Box | null
+  /** ``box`` é onde está agora, e o de cima onde estava quando virou acontecimento. */
+  details: Record<string, unknown> & { passes?: [string, number][]; box?: Box }
   clip_id: string | null
   title: string
   text: string
 }
+
+/** Retângulo de 0 a 1: esquerda, topo, largura e altura. */
+export type Box = [number, number, number, number]
 
 export interface BehaviorNews {
   news: 'new' | 'stage' | 'end'
@@ -559,6 +583,7 @@ export interface BehaviorRule {
   experimental: boolean
   /** Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles. */
   by_camera: boolean
+  family: 'behavior' | 'environment'
 }
 
 export interface BehaviorMark {
@@ -601,4 +626,73 @@ export interface CameraBehavior {
   pacing_turns: number | null
   level: Level
   notify: boolean
+}
+
+// ---------------------------------------------------------------- ambiente e sensores
+
+export type Watchfulness = 'off' | 'low' | 'normal' | 'high'
+
+export interface EnvironmentSettings {
+  enabled: boolean
+  confirm_minutes: number
+}
+
+export type CameraEnvironment = Record<Hazard, Watchfulness> & { notify: boolean }
+
+export type SensorKind = 'smoke' | 'heat' | 'gas' | 'co' | 'temperature' | 'leak' | 'flood'
+/** ``silent``: não responde. ``missing``: não existe mais no Home Assistant. ``unknown``: sem contato com ele. */
+export type SensorState = 'on' | 'off' | 'silent' | 'missing' | 'unknown'
+
+export interface SensorLive {
+  state: SensorState
+  value: number | null
+  changed_at: string | null
+}
+
+export interface SensorDraft {
+  name: string
+  kind: SensorKind
+  external_id: string
+  environment_id: string | null
+  camera_id: string | null
+  enabled: boolean
+  /** Só para quem mede um número: a partir de quanto avisar. */
+  limit: number | null
+  level: Level
+  notify: boolean
+}
+
+export interface Sensor extends SensorDraft {
+  id: string
+  source: string
+  unit: string | null
+  live: SensorLive
+}
+
+export interface IntegrationStatus {
+  state: 'off' | 'connecting' | 'online' | 'error' | 'unknown'
+  detail: string | null
+  version: string | null
+  since: string | null
+}
+
+export interface HomeAssistant {
+  enabled: boolean
+  address: string
+  verify_tls: boolean
+  has_token: boolean
+  status: IntegrationStatus
+}
+
+/** Um item do Home Assistant que pode ser um sensor de segurança. */
+export interface FoundSensor {
+  external_id: string
+  name: string
+  kind: SensorKind | null
+  numeric: boolean
+  state: string
+  value: number | null
+  unit: string | null
+  /** Já cadastrado como este sensor. */
+  sensor_id: string | null
 }

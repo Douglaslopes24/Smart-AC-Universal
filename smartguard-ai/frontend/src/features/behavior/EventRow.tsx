@@ -2,7 +2,7 @@ import { shortDate, timeWithSeconds } from '@/lib/format'
 import type { BehaviorEvent } from '@/lib/types'
 import { dayOf } from '@/lib/zoned'
 import { SimulationBadge } from '../cameras/camera-status'
-import { EventPhoto, ExperimentalBadge, LevelLabel } from './event-look'
+import { EventPhoto, ExperimentalBadge, LevelLabel, sourceOf } from './event-look'
 
 /** "14:32:10", com a data na frente quando não foi hoje. */
 export const eventTime = (iso: string, now = Date.now()) =>
@@ -26,7 +26,7 @@ export function EventRow({ event, onOpen, camera = true }: { event: BehaviorEven
           <time dateTime={event.occurred_at} className="text-soft tabular-nums">
             {eventTime(event.occurred_at)}
           </time>
-          {camera && <span className="truncate text-soft">{event.camera_name}</span>}
+          {camera && <span className="truncate text-soft">{event.sensor_name ? (event.environment_name ?? event.camera_name) : sourceOf(event)}</span>}
           {event.active && <span className="font-medium text-lens">em andamento</span>}
           {event.experimental && <ExperimentalBadge />}
           {camera && event.is_simulation && <SimulationBadge />}

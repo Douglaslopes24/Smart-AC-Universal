@@ -4,6 +4,8 @@ from backend.core.board import StatusBoard
 
 UNKNOWN = {
     "state": "unknown", "since": None, "detail": None, "fps": None, "analysed": None, "ms": None, "counts": {},
+    # Observação do ambiente: situação e a maior certeza de cada perigo agora. Nulo quando está desligada.
+    "around": None,
 }  # fmt: skip
 board = StatusBoard("sg:vision", UNKNOWN)
 # Modelo em uso, equipamento e carga.

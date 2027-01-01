@@ -7,8 +7,9 @@ import { api } from '@/lib/api'
 import { levels, LEVELS } from '@/lib/behavior'
 import { cx } from '@/lib/cx'
 import { groupOf, groups } from '@/lib/detection'
+import { HAZARDS, hazards, isHazard } from '@/lib/environment'
 import { useCan } from '@/lib/session'
-import type { CameraDetection, Level, ObjectGroup, ZoneDraft, ZoneKind } from '@/lib/types'
+import type { CameraDetection, Level, ObjectGroup, ZoneDraft, ZoneKind, ZoneObject } from '@/lib/types'
 import { isLine, ZONE_KINDS, zoneKinds } from '@/lib/zones'
 
 const sensitivities: { value: ZoneDraft['sensitivity']; label: string; hint: string }[] = [
@@ -67,14 +68,14 @@ function Compass({ value, onChange, hint }: { value: number | null; onChange: (v
 }
 
 /** Uma zona só enxerga o que a câmera procura. Sem este aviso, ela ficaria calada sem explicação. */
-function Unseen({ cameraId, objects }: { cameraId: string; objects: ObjectGroup[] }) {
+function Unseen({ cameraId, objects }: { cameraId: string; objects: ZoneObject[] }) {
   const can = useCan()
   const { data } = useQuery({
     queryKey: ['camera-options', cameraId, 'detection'],
     queryFn: () => api.get<CameraDetection>(`/cameras/${cameraId}/options/detection`),
     enabled: can('cameras.manage'),
   })
-  const unseen = data?.enabled ? objects.filter((item) => !data.objects.includes(item)) : []
+  const unseen = data?.enabled ? objects.filter((item): item is ObjectGroup => !isHazard(item) && !data.objects.includes(item)) : []
   if (!unseen.length) return null
   return (
     <p className="text-sm text-attention">
@@ -106,8 +107,12 @@ export function ZoneForm({
   const { kind } = value
   const ignored = kind === 'ignore'
   const area = !isLine(kind) && !ignored
-  const toggle = (key: ObjectGroup, on: boolean) =>
-    onChange({ objects: groups.map((group) => group.key).filter((item) => (item === key ? on : value.objects.includes(item))) })
+  const items: { key: ZoneObject; label: string }[] = [...groups, ...(ignored ? HAZARDS.map((key) => ({ key, label: hazards[key].label })) : [])]
+  const toggle = (key: ZoneObject, on: boolean) =>
+    onChange({ objects: items.map((item) => item.key).filter((item) => (item === key ? on : value.objects.includes(item))) })
+  // Fogo, fumaça e água só podem ser ignorados. Ao trocar de tipo, eles saem da lista junto com as opções.
+  const changeKind = (next: ZoneKind) =>
+    onChange({ kind: next, ...(next !== 'ignore' && { objects: value.objects.filter((item) => !isHazard(item)) }) })
   return (
     <div className="grid gap-5">
       <TextField
@@ -123,7 +128,7 @@ export function ZoneForm({
       {isLine(kind) ? (
         <p className="text-sm text-soft">{zoneKinds.line.what}</p>
       ) : (
-        <SelectField label="Tipo" hint={zoneKinds[kind].what} value={kind} error={errors.kind} onChange={(event) => onChange({ kind: event.target.value as ZoneKind })}>
+        <SelectField label="Tipo" hint={zoneKinds[kind].what} value={kind} error={errors.kind} onChange={(event) => changeKind(event.target.value as ZoneKind)}>
           {ZONE_KINDS.filter((item) => !isLine(item)).map((item) => (
             <option key={item} value={item}>
               {zoneKinds[item].label}
@@ -132,7 +137,7 @@ export function ZoneForm({
         </SelectField>
       )}
       {ignored && (
-        <Notice tone="info" title="Ninguém é visto nesta área">
+        <Notice tone="info" title="O que for marcado abaixo não é visto nesta área">
           Quem sai dela aparece como alguém que acabou de chegar. Deixe um espaço entre ela e as linhas virtuais. Desenhe com folga: quem
           está atrás de um carro ou de um muro parece mais longe do que está.
         </Notice>
@@ -141,7 +146,7 @@ export function ZoneForm({
       <fieldset>
         <legend className="mb-1 text-sm font-medium">{ignored ? 'O que ignorar' : 'O que observar'}</legend>
         <div className="grid grid-cols-2 gap-x-3">
-          {groups.map(({ key, label }) => (
+          {items.map(({ key, label }) => (
             <Checkbox key={key} label={label} checked={value.objects.includes(key)} onChange={(event) => toggle(key, event.target.checked)} />
           ))}
         </div>
@@ -151,6 +156,7 @@ export function ZoneForm({
           </p>
         ) : (
           <>
+            {ignored && <p className="text-sm text-soft">Marque fogo para um fogão ou uma lareira, e água para uma piscina.</p>}
             {!ignored && <Unseen cameraId={cameraId} objects={value.objects} />}
             {(kind === 'access' || kind === 'watch' || kind === 'dwell') && !value.objects.includes('vehicle') && (
               <p className="text-sm text-soft">Com veículos, avisa também quando um deles chega e para aqui.</p>

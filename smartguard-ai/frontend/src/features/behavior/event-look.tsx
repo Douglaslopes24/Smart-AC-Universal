@@ -5,7 +5,9 @@ import {
 import { StillPhoto } from '@/components/still-photo'
 import { Status } from '@/components/ui'
 import { eventPhoto, levels } from '@/lib/behavior'
+import { environmentIcons } from '@/lib/environment'
 import type { BehaviorEvent, Level } from '@/lib/types'
+import { photoComing } from '@/lib/use-photo'
 
 const icons: Record<string, LucideIcon> = {
   intrusion: ShieldAlert,
@@ -23,6 +25,7 @@ const icons: Record<string, LucideIcon> = {
   vehicle: Car,
   unusual: ClockAlert,
   climbing: BrickWall,
+  ...environmentIcons,
 }
 export const ruleIcon = (rule: string): LucideIcon => icons[rule] ?? Footprints
 
@@ -45,7 +48,20 @@ export function ExperimentalBadge() {
   )
 }
 
+/** De onde veio, em uma ou duas palavras: a câmera ou, quando foi um sensor, o nome dele. */
+export const sourceOf = (event: BehaviorEvent) => event.sensor_name ?? event.camera_name ?? ''
+
 /** Foto de quem estava em cena. Sem ela, o desenho do tipo de acontecimento. ``whole`` mostra o corpo todo. */
 export function EventPhoto({ event, pass, ...look }: { event: BehaviorEvent; pass?: number; whole?: boolean; className: string }) {
-  return <StillPhoto src={eventPhoto(event.id, pass)} icon={ruleIcon(event.rule)} {...look} />
+  const { box, track_id } = event
+  return (
+    <StillPhoto
+      src={event.track_id || event.clip_id ? eventPhoto(event.id, pass) : null}
+      icon={ruleIcon(event.rule)}
+      coming={photoComing(event.occurred_at)}
+      // Sem ninguém em cena, a foto é da imagem toda.
+      focus={track_id ? undefined : box ? [box[0] + box[2] / 2, box[1] + box[3] / 2] : [0.5, 0.5]}
+      {...look}
+    />
+  )
 }

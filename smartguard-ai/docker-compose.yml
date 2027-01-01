@@ -122,12 +122,23 @@ services:
       retries: 3
       start_period: 40s
 
-  # Percebe comportamentos a partir das posições que a análise de imagens escreve. Não vê vídeo.
+  # Percebe comportamentos, fogo, fumaça e água a partir do que a análise de imagens e os sensores escrevem. Não vê vídeo.
   engine:
     <<: *backend
     command: ["python", "-m", "backend.workers", "engine"]
     healthcheck:
       test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "engine"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Conversa com o Home Assistant da casa: lê os sensores físicos cadastrados no painel. Só ele recebe o token de acesso.
+  integrations:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "integrations"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "integrations"]
       interval: 30s
       timeout: 10s
       retries: 3

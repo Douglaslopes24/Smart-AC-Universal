@@ -1,7 +1,8 @@
-"""Serviço ``engine``: lê as posições de quem está em cena e percebe comportamentos.
+"""Serviço ``engine``: decide o que é um acontecimento, a partir do que os outros serviços perceberam.
 
-Não vê imagem nenhuma. Recebe do serviço ``vision`` a lista de quem está em cada câmera, aplica as regras e guarda o
-que aconteceu. Se parar, continua de onde estava: as posições das últimas duas horas ficam guardadas no Redis.
+Não vê imagem nenhuma. Recebe do serviço ``vision`` a lista de quem está em cada câmera e os indícios de fogo, de
+fumaça e de água, e do serviço ``integrations`` o que os sensores físicos marcam. Aplica as regras e guarda o que
+aconteceu. Se parar, continua de onde estava: as notícias das últimas duas horas ficam guardadas no Redis.
 """
 
 import asyncio
@@ -21,11 +22,14 @@ from backend.behavior import events
 from backend.behavior.ledger import Change
 from backend.behavior.policy import BehaviorSettings, camera_plan
 from backend.behavior.scene import SILENCE, CameraScene, Memory, Visit
-from backend.behavior.store import EventStore, hour_profiles
+from backend.behavior.store import EventStore, event_row, hour_profiles
 from backend.core.config import Settings
-from backend.database.models import Camera, Zone
+from backend.database.models import Camera, Sensor, Zone
 from backend.detection.policy import DetectionSettings
 from backend.detection.state import STREAM
+from backend.environmental import state as environment
+from backend.environmental.policy import EnvironmentSettings, place_plan, sensor_plan
+from backend.environmental.surroundings import Notice, Surroundings
 from backend.recorder import clips
 from backend.system import settings as system_settings
 from backend.workers.base import Worker
@@ -41,6 +45,8 @@ _BATCH = 200
 _SNAPSHOT_SECONDS = 5
 _RELOAD_SECONDS = 60
 _PROFILE_SECONDS = 1800
+# Avisos que mudam o que observar.
+_CHANGES = {"zone.changed", "camera.changed", "settings.updated", "sensor.changed", "environment.changed"}
 _memory: TypeAdapter[Memory] = TypeAdapter(Memory)
 
 
@@ -52,8 +58,10 @@ class EngineWorker(Worker):
         self.options = BehaviorSettings()
         self.visit_days = DetectionSettings().history_days
         self.scenes: dict[str, CameraScene] = {}
+        self.around = Surroundings()
         self.store = EventStore(self.db)
-        self.position = "0"
+        # Até onde já leu de cada fila.
+        self.positions = {STREAM: "0", environment.STREAM: "0"}
         # Leu tudo o que havia. Antes disso, o relógio das mensagens está atrasado em relação ao de agora.
         self.up_to_date = False
         self._zone = ZoneInfo("UTC")
@@ -100,10 +108,11 @@ class EngineWorker(Worker):
         for camera_id, scene in self.scenes.items():
             for item in scene.underway():
                 self.store.put(UUID(camera_id), item)
+        self._notice(self.around.underway())
 
     async def _listen(self) -> None:
         async for raw in self.bus.listen():
-            if json.loads(raw).get("type") in ("zone.changed", "camera.changed", "settings.updated"):
+            if json.loads(raw).get("type") in _CHANGES:
                 self._reload.set()
 
     # ------------------------------------------------------------ o que observar
@@ -112,8 +121,10 @@ class EngineWorker(Worker):
         async with self.db.session() as session:
             self.options = await system_settings.load(session, "behavior", BehaviorSettings)
             self.visit_days = (await system_settings.load(session, "detection", DetectionSettings)).history_days
+            hazards = await system_settings.load(session, "environment", EnvironmentSettings)
             timezone = (await system_settings.load_general(session)).timezone
-            cameras = [*await session.scalars(select(Camera))]
+            cameras = [*await session.scalars(select(Camera).order_by(Camera.position, Camera.name))]
+            sensors = [*await session.scalars(select(Sensor).where(Sensor.enabled).order_by(Sensor.id))]
             zones: dict[UUID, list[Zone]] = {}
             for zone in await session.scalars(select(Zone).order_by(Zone.id)):
                 zones.setdefault(zone.camera_id, []).append(zone)
@@ -137,6 +148,9 @@ class EngineWorker(Worker):
                 scene.replace(plan)
             if profiles is not None and camera_id in profiles:
                 scene.profile = profiles[camera_id]
+        self.around.window = hazards.confirm_minutes * 60
+        places = [place_plan(camera, hazards) for camera in cameras]
+        self._notice(self.around.replace(places, [sensor_plan(sensor, cameras) for sensor in sensors]))
 
     def _clock(self, seconds: float) -> datetime:
         return datetime.fromtimestamp(seconds, tz=self._zone)
@@ -147,18 +161,21 @@ class EngineWorker(Worker):
         delay = 0.5
         while True:
             try:
-                answer = await self.redis.xread({STREAM: self.position}, count=_BATCH, block=2000)
+                answer = await self.redis.xread(self.positions, count=_BATCH, block=2000)
                 delay = 0.5
             except (RedisError, OSError) as exc:
                 logger.warning("Conexão com o Redis perdida, tentando de novo: %s", exc)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 10)
                 continue
-            messages = answer[0][1] if answer else []
-            for message_id, fields in messages:
-                self._hear(fields)
-                self.position = message_id
-            self.up_to_date = len(messages) < _BATCH
+            for stream, messages in answer:
+                for message_id, fields in messages:
+                    if stream == STREAM:
+                        self._hear(fields)
+                    else:
+                        self._notice(self.around.hear(fields))
+                    self.positions[stream] = message_id
+            self.up_to_date = all(len(messages) < _BATCH for _, messages in answer)
             # Com muito atraso para recuperar, as outras tarefas também precisam da vez.
             await asyncio.sleep(0)
 
@@ -186,10 +203,21 @@ class EngineWorker(Worker):
             if isinstance(item, Change) and item.news != "update":
                 self._news.set()
 
+    def _notice(self, notices: Iterable[Notice]) -> None:
+        """O que mudou no ambiente."""
+        for item in notices:
+            camera_id = UUID(item.camera_id) if item.camera_id else None
+            self.store.put_event(
+                event_row(camera_id, item.change, UUID(item.sensor_id) if item.sensor_id else None)
+            )
+            if item.change.news != "update":
+                self._news.set()
+
     async def notice_silence(self) -> None:
         """Câmera que caiu ou foi desligada: quem estava em cena não está mais à vista."""
         if not self.up_to_date:
             return
+        self._notice(self.around.tick(time.time()))
         for camera_id, scene in self.scenes.items():
             if scene.memory.subjects and time.time() - scene.memory.heard > SILENCE:
                 self._keep(camera_id, scene.silence())
@@ -207,28 +235,34 @@ class EngineWorker(Worker):
         """Grava o que aconteceu e, com tudo gravado, o ponto de onde continuar."""
         state: dict[str, str] = {}
         changed: set[str] = set()
-        if self._changed and time.monotonic() - self._snapshot_at >= _SNAPSHOT_SECONDS:
+        around: set[str] = set()
+        if (self._changed or self.around.changed) and time.monotonic() - self._snapshot_at >= _SNAPSHOT_SECONDS:
             # A cópia é tirada antes: tudo o que ela já contou está na fila que será gravada agora.
             changed, self._changed = self._changed, set()
-            state = self._snapshot(changed)
+            around, self.around.changed = self.around.changed, set()
+            state = self._snapshot(changed, around)
         try:
             async for saved in self.store.save():
                 await self.bus.publish(events.UPDATED, {"news": saved.news, "event": events.summary(saved.event)})
                 if saved.clip is not None:
                     await self.bus.publish(clips.REQUESTED, {"id": saved.clip})
             if state:
-                await self._write(state, changed)
+                await self._write(state, changed | around)
         except BaseException:
             self._changed |= changed
+            self.around.changed |= around
             raise
 
-    def _snapshot(self, changed: set[str]) -> dict[str, str]:
+    def _snapshot(self, changed: set[str], around: set[str]) -> dict[str, str]:
         memories = {
             camera_id: _memory.dump_json(self.scenes[camera_id].memory).decode()
             for camera_id in changed
             if camera_id in self.scenes
         }
-        return {**memories, "version": _STATE_VERSION, "position": self.position}
+        return {
+            **memories, **self.around.dump(around), "version": _STATE_VERSION,
+            "position": self.positions[STREAM], "around": self.positions[environment.STREAM],
+        }  # fmt: skip
 
     async def _write(self, state: dict[str, str], changed: set[str]) -> None:
         async with self.redis.pipeline(transaction=True) as pipe:
@@ -241,8 +275,10 @@ class EngineWorker(Worker):
 
     async def _restore(self) -> None:
         state = await self.redis.hgetall(STATE_KEY)
-        self.position = state.pop("position", "0")
+        self.positions = {STREAM: state.pop("position", "0"), environment.STREAM: state.pop("around", "0")}
         known = state.pop("version", None) == _STATE_VERSION
+        for name in filter(self.around.owns, [*state]):
+            self.around.restore(name, state.pop(name))
         for camera_id, raw in state.items():
             # A câmera que não existe mais, ou cuja memória não serve, também precisa ser regravada.
             self._changed.add(camera_id)

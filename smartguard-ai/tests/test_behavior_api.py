@@ -164,7 +164,7 @@ async def test_the_moment_remains_after_the_passage_expires(app, admin, settings
     await store(app, clip)
     await store(app, event)
     assert (await admin.get(f"{API}/events/{event.id}/photo.jpg")).status_code == 404
-    await picture(settings, clip_folder(clip.id, clip.started_at) / "thumb.jpg", b"cena")
+    await picture(settings, clip_folder(clip.id, clip.created_at) / "thumb.jpg", b"cena")
     assert (await admin.get(f"{API}/events/{event.id}/photo.jpg")).content == b"cena"
     period = {"camera_id": str(gate), "from": iso(at - timedelta(hours=1)), "to": iso(at + timedelta(hours=1))}
     marks = (await admin.get(f"{API}/events/marks", params=period)).json()

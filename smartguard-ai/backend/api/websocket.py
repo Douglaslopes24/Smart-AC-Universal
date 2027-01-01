@@ -35,6 +35,8 @@ _RULES = {
     "track.": Permission.LIVE_VIEW,
     "zone.": Permission.LIVE_VIEW,
     "behavior.": Permission.INCIDENTS_VIEW,
+    "sensor.": Permission.LIVE_VIEW,
+    "integration.": Permission.SETTINGS_MANAGE,
     "notification.": Permission.ALERTS_MANAGE,
 }
 _QUEUE_SIZE = 200

@@ -1,7 +1,7 @@
 """Modelos de IA disponíveis. Cada um é um arquivo ONNX acompanhado de uma ficha ``.json``.
 
-A ficha diz de onde o modelo veio, sob qual licença e quais objetos conhece. Trocar de modelo é trocar
-os dois arquivos: nenhum código muda.
+A ficha diz de onde o modelo veio, sob qual licença e o que conhece. Trocar de modelo é trocar os dois arquivos:
+nenhum código muda.
 """
 
 import hashlib
@@ -16,14 +16,17 @@ from backend.detection.catalog import KINDS
 
 logger = logging.getLogger(__name__)
 
+# Como interpretar a saída. "yolo" aponta objetos (``backend.detection.yolo``) e "environment" diz onde há fogo,
+# fumaça e água (``backend.environmental.model``).
+Family = Literal["yolo", "environment"]
+
 
 class ModelCard(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,59}$")
     title: str
-    # Como interpretar a saída. Hoje só existe a família YOLO; outras entram em ``backend.detection``.
-    family: Literal["yolo"]
+    family: Family
     file: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*\.onnx$")
     sha256: str
     license: str
@@ -54,7 +57,7 @@ class Model:
         return {index: label for index, label in enumerate(self.card.labels) if label in KINDS}
 
 
-def available(*folders: Path) -> dict[str, Model]:
+def available(*folders: Path, family: Family = "yolo") -> dict[str, Model]:
     """Modelos instalados, do mais leve para o mais pesado. Uma ficha com defeito é ignorada com aviso."""
     found: dict[str, Model] = {}
     for folder in folders:
@@ -63,6 +66,8 @@ def available(*folders: Path) -> dict[str, Model]:
                 card = ModelCard.model_validate(json.loads(card_path.read_text("utf-8")))
             except (OSError, ValueError, ValidationError) as exc:
                 logger.warning("Ficha de modelo ignorada (%s): %s", card_path.name, exc)
+                continue
+            if card.family != family:
                 continue
             path = folder / card.file
             if path.is_file():

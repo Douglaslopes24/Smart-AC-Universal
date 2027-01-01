@@ -1,9 +1,11 @@
 """Diz em português o que aconteceu e com que números. O mesmo texto vai para o painel e para as mensagens."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from typing import Any
 
-from backend.behavior.catalog import BEHAVIORS
+from backend.behavior.registry import OCCURRENCES
+from backend.core.words import duration, listed, number
+from backend.environmental.text import TEXTS as ENVIRONMENTAL
 
 _WHO = {
     "person": "Uma pessoa", "car": "Um carro", "truck": "Um caminhão", "bus": "Um ônibus",
@@ -14,18 +16,6 @@ _WHO = {
 Details = Mapping[str, Any]
 # Logo na entrada, dizer "está lá há 1 s" não ajuda ninguém.
 _WORTH_TELLING = 5
-
-
-def duration(seconds: float) -> str:
-    """Duas medidas, no máximo: ``1 min 20 s``, ``2 h 5 min``."""
-    total = max(0, round(seconds))
-    hours, minutes, rest = total // 3600, total % 3600 // 60, total % 60
-    parts = [(hours, "h"), (minutes, "min")] if hours else [(minutes, "min"), (rest, "s")]
-    return " ".join(f"{value} {unit}" for value, unit in parts if value) or "0 s"
-
-
-def listed(names: Sequence[str]) -> str:
-    return " e ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
 
 
 def _stayed(d: Details) -> str:
@@ -105,14 +95,14 @@ def _unusual(who: str, _: str, d: Details) -> str:
 
 def _climbing(who: str, _: str, d: Details) -> str:
     did = {"up": "subiu", "down": "desceu", "over": "subiu e desceu"}[d["way"]]
-    return f"{who} {did} cerca de {f'{d["meters"]:.1f}'.replace('.', ',')} m no mesmo lugar."
+    return f"{who} {did} cerca de {number(d['meters'])} m no mesmo lugar."
 
 
 _TEXTS: dict[str, Callable[[str, str, Details], str]] = {
     "intrusion": _intrusion, "crossing": _crossing, "wrong_way": _wrong_way, "running": _running,
     "restricted_dwell": _dwell, "access_dwell": _access_dwell, "dwell": _dwell, "standing": _standing,
     "pacing": _pacing, "approaches": _approaches, "repeated": _repeated, "roaming": _roaming,
-    "vehicle": _vehicle, "unusual": _unusual, "climbing": _climbing,
+    "vehicle": _vehicle, "unusual": _unusual, "climbing": _climbing, **ENVIRONMENTAL,
 }  # fmt: skip
 
 
@@ -123,11 +113,13 @@ def describe(rule: str, kind: str, details: Details, zone: str | None, *, active
         return _TEXTS[rule](who, f"“{zone}”" if zone else "uma zona apagada", {**details, "active": active})
     except (KeyError, TypeError, ValueError):
         # Registro de outra versão do sistema, com números que esta não conhece.
-        known = BEHAVIORS.get(rule)
-        return known.description if known else "Comportamento registrado por outra versão do sistema."
+        known = OCCURRENCES.get(rule)
+        return known.description if known else "Registrado por outra versão do sistema."
 
 
-def title(rule: str, zone: str | None) -> str:
-    known = BEHAVIORS.get(rule)
-    label = known.label if known else "Comportamento"
+def title(rule: str, zone: str | None, stage: str = "detection") -> str:
+    known = OCCURRENCES.get(rule)
+    label = known.label if known else "Acontecimento"
+    if known and known.confirmed and stage == "confirmed":
+        label = known.confirmed
     return f"{label}: {zone}" if zone else label

@@ -161,6 +161,35 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+async def photograph(video: Path, folder: Path, offset: float, *, indexed: bool = True) -> bool:
+    """Guarda em ``folder`` a foto e a miniatura do instante ``offset``, em segundos desde o começo do vídeo.
+
+    Um MP4 tem índice. Em um pedaço da gravação, pular direto para o instante cairia no quadro-chave seguinte: é
+    preciso passar por todas as imagens até ele.
+    """
+    names = ("photo.jpg", "thumb.jpg")
+    # Trocadas de uma vez: quem está vendo a foto antiga não recebe metade da nova.
+    photo, thumb = (folder / f"{uuid.uuid4().hex}.{name}" for name in names)
+    skip = ("-ss", f"{max(0, offset - 0.05):.3f}")
+    jump, walk = (skip, ()) if indexed else ((), skip)
+    try:
+        code, _, err = await run(
+            "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *jump, "-i", str(video),
+            "-map", "0:v:0", *walk, "-frames:v", "1", "-q:v", "3", str(photo),
+            "-map", "0:v:0", *walk, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(thumb),
+            seconds=60,
+        )  # fmt: skip
+        if code == 0 and photo.exists() and thumb.exists():
+            photo.replace(folder / names[0])
+            thumb.replace(folder / names[1])
+            return True
+        logger.warning("Foto do clipe não foi feita: %s", err.strip())
+        return False
+    finally:
+        photo.unlink(missing_ok=True)
+        thumb.unlink(missing_ok=True)
+
+
 class ClipMaker:
     def __init__(self, db: Database, bus: EventBus, data_dir: Path) -> None:
         self.db = db
@@ -245,7 +274,7 @@ class ClipMaker:
         try:
             await self._remux(clip, pieces, listing, partial)
             info = await self._inspect(partial)
-            await self._photos(partial, folder, offset_of(pieces, clip.occurred_at))
+            await photograph(partial, folder, offset_of(pieces, clip.occurred_at))
             digest = await asyncio.to_thread(_sha256, partial)
             partial.rename(video)
         finally:
@@ -304,14 +333,3 @@ class ClipMaker:
             "codec": info["codec_name"], "width": info["width"], "height": info["height"],
             "duration_ms": round(info["duration"] * 1000),
         }  # fmt: skip
-
-    async def _photos(self, video: Path, folder: Path, offset: float) -> None:
-        code, _, err = await run(
-            "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{max(0, offset - 0.05):.3f}",
-            "-i", str(video),
-            "-map", "0:v:0", "-frames:v", "1", "-q:v", "3", str(folder / "photo.jpg"),
-            "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(folder / "thumb.jpg"),
-            seconds=60,
-        )  # fmt: skip
-        if code != 0 or not (folder / "photo.jpg").exists():
-            logger.warning("Foto do clipe não foi feita: %s", err.strip())

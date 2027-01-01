@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Panel } from '@/components/ui'
+import { Panel, Status } from '@/components/ui'
 import { groupOf, kindName, kindOf, speedText, useDetection } from '@/lib/detection'
+import { HAZARDS, hazards } from '@/lib/environment'
 import { length, number } from '@/lib/format'
 import { useLive, useRealtime } from '@/lib/realtime'
 import { useCan } from '@/lib/session'
-import type { SeenTrack, TrackFrame } from '@/lib/types'
+import type { HazardSearch, SeenTrack, TrackFrame } from '@/lib/types'
 import { AnalysisLabel } from './analysis-look'
 
 /** Parada por menos tempo do que isso é só um passo entre duas passadas. */
@@ -37,6 +38,30 @@ function useScene(cameraId: string): { at: number; tracks: SeenTrack[] } | null 
 function doing({ kind, still, speed }: SeenTrack): string {
   if (still >= STILL_SECONDS) return `${kindOf(kind).she ? 'Parada' : 'Parado'} há ${length(still)}`
   return speed >= 0.3 ? `Em movimento, cerca de ${speedText(speed)}` : 'Quase sem sair do lugar'
+}
+
+/** "fogo, fumaça e água no chão" */
+function lookedFor({ peaks }: HazardSearch): string {
+  const names = HAZARDS.filter((key) => peaks[key] !== undefined).map((key) => hazards[key].label.toLowerCase())
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : (names[0] ?? 'fogo, fumaça ou água')
+}
+
+/** Se a câmera também é vigiada contra os perigos do ambiente. Quem confia nisso precisa saber quando ela não está. */
+function Around({ search }: { search: HazardSearch }) {
+  return (
+    <div className="mt-3 border-t border-line pt-3 text-sm">
+      {search.state === 'active' ? (
+        <p className="text-soft">Também procura {lookedFor(search)}.</p>
+      ) : search.state === 'error' ? (
+        <>
+          <Status tone="critical">Sem procurar fogo e fumaça</Status>
+          {search.detail && <p className="mt-0.5 text-soft">{search.detail}</p>}
+        </>
+      ) : (
+        <p className="text-soft">Começando a procurar {lookedFor(search)}.</p>
+      )}
+    </div>
+  )
 }
 
 /** O mesmo que as caixas sobre o vídeo mostram, em palavras, e o desempenho da análise desta câmera. */
@@ -87,6 +112,7 @@ export function NowPanel({ cameraId }: { cameraId: string }) {
           )}
         </p>
       )}
+      {status.around && <Around search={status.around} />}
       {working && status.ms !== null && (
         <p className="mt-3 border-t border-line pt-3 text-sm text-soft">
           {number(status.fps ?? 0, 1)} imagens por segundo, {number(status.analysed ?? 0, 1)} analisadas pela IA em {number(status.ms)} ms cada.

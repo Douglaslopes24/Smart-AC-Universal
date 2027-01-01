@@ -161,13 +161,51 @@ Uma zona diz ao sistema o que importa em cada pedaço da imagem. Sem nenhuma zon
 | Na zona | Horários, tempo máximo, direção permitida, sensibilidade, o que observar, nível e aviso |
 | Configurações, Câmeras, a câmera | O que observar fora das zonas e em que horário |
 | Configurações, Comportamento | Os limites gerais: segundos parado, voltas, passagens, velocidade e prazo do histórico |
-| Análise, Comportamento | Tudo o que foi percebido, com foto, vídeo e a explicação |
+| Análise, Acontecimentos | Tudo o que foi percebido, com foto, vídeo e a explicação |
 
 Dicas que evitam avisos demais:
 
 - Em um lugar movimentado, defina **horários**. Uma calçada interessa à noite, e não às 10 da manhã.
 - Comece com poucas zonas e desligue **Avisar** nas que só servem para contar.
 - **Possível escalada** é experimental e nunca foi testada com uma escalada de verdade. Desligue na câmera que vê uma escada ou rampa.
+
+## Fogo, fumaça e água
+
+> **Isto não substitui detectores certificados.** A câmera ajuda a perceber mais cedo e mostra o que está acontecendo. Mantenha os detectores de fumaça, de gás e de incêndio, e ligue 193 em uma emergência.
+
+Toda câmera procura fogo e fumaça assim que entra no ar. Água no chão vem desligada, porque ao ar livre cada chuva viraria um aviso.
+
+| Onde | O que |
+|---|---|
+| Configurações, Câmeras, a câmera | O que procurar, com que sensibilidade e se avisa. Mostra a semelhança de cada perigo na imagem de agora |
+| Configurações, Fogo, fumaça e água | Ligar ou desligar tudo, sensores físicos e em quanto tempo câmera e sensor contam como a mesma coisa |
+| Câmeras, a câmera | O lugar do fogo ou da fumaça marcado sobre o vídeo ao vivo |
+| Análise, Acontecimentos | Histórico com foto, vídeo e quem mais percebeu |
+
+O que só a câmera viu aparece como **Não confirmado**. Quando um sensor físico do mesmo lugar aciona, passa a **Confirmado**.
+
+- **Fogão, lareira e churrasqueira:** desenhe uma **zona ignorada** sobre o lugar e marque só *Fogo* e *Fumaça*. Pessoas continuam sendo vistas ali.
+- **Piscina, lago e tanque:** o sistema aprende a água que já existe nos primeiros 10 minutos e só avisa de água nova. Se a câmera foi ligada com o chão molhado, desligue e ligue a busca por água depois que secar.
+- **Neblina, vapor e poeira** parecem fumaça. Em lugares assim, use a sensibilidade baixa.
+- O que continua igual por muito tempo no mesmo lugar passa a fazer parte da cena e para de avisar. Isso fica escrito no acontecimento.
+
+## Sensores físicos pelo Home Assistant
+
+O SmartGuard lê os sensores que já estão no seu [Home Assistant](https://www.home-assistant.io/), sem instalar nada nele: detectores de fumaça, calor, gás, monóxido de carbono, vazamento, inundação e temperatura. Ele só lê. Nenhum equipamento da casa é comandado.
+
+1. No Home Assistant, crie uma conta só para o SmartGuard em **Configurações, Pessoas**, sem marcar *Administrador*. Uma conta comum basta.
+2. Entre com essa conta, toque no nome dela, no canto de baixo do menu, e abra a aba **Segurança**.
+3. No fim da página, em **Tokens de acesso de longa duração**, crie um token e copie o texto. Ele só aparece uma vez.
+4. No SmartGuard, abra **Configurações, Home Assistant**, informe o endereço, como `http://192.168.1.10:8123`, cole o token e toque em **Conectar**.
+5. Em **Configurações, Fogo, fumaça e água**, toque em **Adicionar sensor** e escolha um da lista. Diga em que ambiente ele está e qual câmera mostra o lugar.
+
+- O token fica cifrado no servidor e não volta para o navegador. Ele vale por 10 anos. Para cancelar antes disso, apague-o na mesma página do Home Assistant.
+- Com a câmera escolhida, o alerta do sensor traz a foto e o vídeo dela.
+- Um sensor de **temperatura** precisa de um limite. Detectores de incêndio por calor costumam usar perto de 60 °C.
+- Um sensor **sem pilha ou fora do ar** aparece como *Não responde*, no Painel e nas configurações. Ele nunca aparece como normal.
+- Se o endereço do Home Assistant começa com `https://` e o certificado é seu, ligue *Aceitar certificado próprio*.
+
+O envio dos alertas para o Home Assistant, para usar em automações, faz parte da fase 10.
 
 ## Configurações do arquivo `.env`
 
@@ -234,5 +272,17 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | Pessoas longe não são vistas | Use *Detalhe: Detalhada* ou *Sensibilidade: Alta*, ou aproxime a câmera |
 | Avisos demais de uma zona | Diminua a sensibilidade dela, defina horários ou aumente o tempo máximo |
 | Uma zona que nunca avisa | Veja se ela está ligada e dentro do horário, e se foi desenhada no chão |
+
+### Ambiente e sensores
+
+| O painel mostra | O que verificar |
+|---|---|
+| O modelo que reconhece fogo, fumaça e água não está instalado | Refaça `docker compose up -d --build` |
+| Um fogão, uma lareira ou uma luz gera avisos | Desenhe uma zona ignorada sobre o lugar, com *Fogo* marcado |
+| O Home Assistant recusou o token | Ele foi apagado ou copiado pela metade. Crie outro. O SmartGuard não insiste, para a conta não ser bloqueada |
+| O computador respondeu, mas não há Home Assistant nesta porta | A porta mais comum é a 8123. Ele também pode estar reiniciando |
+| Não responde, em um sensor | Pilha, alcance do rádio ou equipamento fora do ar. Veja o mesmo sensor no Home Assistant |
+| Não existe mais no Home Assistant | O item foi renomeado ou excluído lá. Exclua o sensor aqui e cadastre o novo |
+| Um sensor não aparece na lista | No Home Assistant, ele precisa ter a classe de dispositivo certa: fumaça, calor, gás, monóxido de carbono, umidade ou temperatura |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

@@ -19,6 +19,7 @@ from backend.cameras.go2rtc import CameraUnreachableError, Go2rtc, VideoHubError
 from backend.cameras.sources import device_url
 from backend.cameras.state import board
 from backend.core.crypto import SecretUnreadableError
+from backend.core.hosts import check_host
 from backend.database.models import Camera, Device
 from backend.recorder.storage import ProtectedError, release
 
@@ -43,7 +44,7 @@ class Connection(Input):
     @field_validator("host")
     @classmethod
     def _host(cls, value: str) -> str:
-        return urls.check_host(value)
+        return check_host(value)
 
 
 class ChannelTest(Connection):
@@ -76,7 +77,7 @@ class DeviceUpdate(Input):
     @field_validator("host")
     @classmethod
     def _host(cls, value: str | None) -> str | None:
-        return urls.check_host(value) if value else None
+        return check_host(value) if value else None
 
 
 class DeviceOut(Output):
@@ -105,7 +106,7 @@ class InspectIn(Input):
     @field_validator("host")
     @classmethod
     def _host(cls, value: str) -> str:
-        return urls.check_host(value)
+        return check_host(value)
 
 
 def _out(device: Device, cameras: int = 0) -> DeviceOut:

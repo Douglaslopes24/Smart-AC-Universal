@@ -21,6 +21,7 @@ import { useZones } from '@/lib/zones'
 import { CameraEvents } from '../behavior/RecentEvents'
 import { RecordingLabel } from '../recordings/RecordingLabel'
 import { CameraStatusLabel, describeStream, SimulationBadge } from './camera-status'
+import { HazardsOver, placedHazards } from './HazardsOver'
 import { LiveVideo } from './LiveVideo'
 import { NowPanel } from './NowPanel'
 import { TrackOverlay } from './TrackOverlay'
@@ -172,6 +173,7 @@ export function CameraPage() {
   const place = environments.data?.find((item) => item.id === camera.environment_id)?.name
   const analysed = camera.enabled && analysis !== undefined && analysis.state !== 'off'
   const drawn = analysed && Boolean(zones.data?.some((zone) => zone.enabled))
+  const burning = camera.enabled ? placedHazards(events.items) : []
   const busy = new Set(events.items.flatMap((event) => (event.active && event.zone_id ? [event.zone_id] : [])))
 
   return (
@@ -220,6 +222,9 @@ export function CameraPage() {
                 <ZonesOver key={`zonas-${camera.id}`} camera={camera} stream={stream} video={video} zones={zones.data!} busy={busy} />
               )}
               {analysed && boxes && <TrackOverlay key={`caixas-${camera.id}`} cameraId={camera.id} video={video} />}
+              {burning.length > 0 && boxes && (
+                <HazardsOver key={`perigos-${camera.id}`} camera={camera} stream={stream} video={video} found={burning} />
+              )}
               {fullscreen.active && (
                 <Button icon={Minimize} small onClick={fullscreen.toggle} className="absolute top-3 right-3 opacity-60 hover:opacity-100">
                   Sair da tela cheia
@@ -246,7 +251,7 @@ export function CameraPage() {
                 </div>
               )}
               <div className="ml-auto flex flex-wrap gap-1.5 max-sm:w-full sm:gap-2">
-                {analysed && <Toggle icon={ScanSearch} label="Detecções" on={boxes} onClick={toggleBoxes} />}
+                {(analysed || burning.length > 0) && <Toggle icon={ScanSearch} label="Detecções" on={boxes} onClick={toggleBoxes} />}
                 {drawn && <Toggle icon={Shapes} label="Zonas" on={outlines} onClick={toggleOutlines} />}
                 {hasAudio && (
                   <Button icon={muted ? VolumeX : Volume2} aria-pressed={!muted} onClick={() => setMuted((value) => !value)} className={snug}>

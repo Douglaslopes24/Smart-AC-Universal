@@ -58,6 +58,7 @@ class WatchPlan:
 
     camera_id: UUID
     address: str
+    # Vazio quando a câmera só é observada pelo ambiente.
     kinds: frozenset[str]
     start_score: float
     longest: int
@@ -86,29 +87,44 @@ def plan_for(camera: Camera, rtsp_url: str) -> WatchPlan | None:
     own = options.read(camera, "detection", CameraDetection)
     if not camera.enabled or not own.enabled:
         return None
+    return _plan(
+        camera, rtsp_url, detail=own.detail, fps=own.fps, kinds=kinds_of(own.objects),
+        start_score=START_SCORE[own.sensitivity], engine=own.engine,
+    )  # fmt: skip
+
+
+def lookout_plan(camera: Camera, rtsp_url: str) -> WatchPlan:
+    """Só para observar o ambiente, sem procurar objetos: poucas imagens por segundo bastam."""
+    return _plan(camera, rtsp_url, detail="normal", fps=2, kinds=frozenset(), start_score=1.0, engine="native")
+
+
+def _plan(
+    camera: Camera, rtsp_url: str, *, detail: Detail, fps: int, kinds: frozenset[str], start_score: float,
+    engine: Engine,
+) -> WatchPlan:  # fmt: skip
     sources = camera_sources(camera)
-    kind: Kind = choose_stream(camera.streams, own.detail)
+    kind: Kind = choose_stream(camera.streams, detail)
     source = best_source(sources, kind)
     used = camera.streams.get(kind if kind in sources else "main") or {}
     main = camera.streams.get("main") or used
     width, height = main.get("width"), main.get("height")
-    fps = used.get("fps") or 0
+    sent = used.get("fps") or 0
     # O vídeo não avisa onde uma imagem termina: isso só se sabe quando a seguinte começa. Com imagens fora de ordem
     # ("quadros B"), ela ainda espera as que passam na frente.
     waiting = 1 + (used.get("reorder") or 0)
     return WatchPlan(
         camera_id=camera.id,
         address=f"{rtsp_url}/{source.name}?video",
-        kinds=kinds_of(own.objects),
-        start_score=START_SCORE[own.sensitivity],
-        longest=LONGEST[own.detail],
+        kinds=kinds,
+        start_score=start_score,
+        longest=LONGEST[detail],
         # Muitos DVRs enviam a imagem secundária espremida (704x480). A proporção certa é a da principal.
         aspect=round(width / height, 3) if width and height else round(16 / 9, 3),
-        fps=own.fps,
+        fps=fps,
         # Metade do que daria: à noite muitas câmeras diminuem sozinhas a quantidade de imagens.
-        step=max(1, int(fps // (2 * own.fps))),
+        step=max(1, int(sent // (2 * fps))),
         threads=1 if (used.get("width") or 0) <= 1280 else 2,
         # Arredondado, para que uma pequena variação na medida da câmera não recomece a análise.
-        held=round(waiting / fps, 2) if fps >= 1 else 0.0,
-        engine=own.engine,
+        held=round(waiting / sent, 2) if sent >= 1 else 0.0,
+        engine=engine,
     )

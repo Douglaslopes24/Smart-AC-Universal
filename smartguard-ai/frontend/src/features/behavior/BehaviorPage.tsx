@@ -17,6 +17,11 @@ const spans = [
   { value: 'tudo', label: 'Tudo', days: null },
 ]
 
+const families = [
+  { key: 'behavior', label: 'Comportamento' },
+  { key: 'environment', label: 'Ambiente' },
+] as const
+
 /** Tudo o que o sistema percebeu, com filtros. O endereço guarda os filtros e o acontecimento aberto. */
 export function BehaviorPage() {
   const now = useNow(60_000)
@@ -46,7 +51,7 @@ export function BehaviorPage() {
   return (
     <>
       <p className="mb-4 max-w-prose text-soft">
-        O que o sistema percebeu nas zonas e nas câmeras. Um acontecimento descreve um movimento, e não a intenção de alguém.
+        O que o sistema percebeu nas câmeras, nas zonas e nos sensores. Um acontecimento diz o que foi visto, e não a intenção de alguém.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3">
         <div role="group" aria-label="Período" className="flex rounded-field border border-line p-0.5">
@@ -88,12 +93,18 @@ export function BehaviorPage() {
             </option>
           ))}
         </SelectField>
-        <SelectField label="Comportamento" value={rule} onChange={(event) => change({ tipo: event.target.value })} className="w-[calc(50%-0.5rem)] sm:w-64">
+        <SelectField label="Tipo" value={rule} onChange={(event) => change({ tipo: event.target.value })} className="w-[calc(50%-0.5rem)] sm:w-64">
           <option value="">Todos</option>
-          {rules.data?.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.label}
-            </option>
+          {families.map(({ key, label }) => (
+            <optgroup key={key} label={label}>
+              {rules.data
+                ?.filter((item) => item.family === key)
+                .map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+            </optgroup>
           ))}
         </SelectField>
       </div>

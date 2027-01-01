@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import time
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -15,12 +16,15 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from backend.cameras import state as cameras_state
+from backend.cameras.go2rtc import CameraUnreachableError
+from backend.cameras.media import snapshot
 from backend.cameras.sources import best_source, camera_sources
 from backend.core.config import Settings
 from backend.core.crypto import SecretUnreadableError
 from backend.database.models import Camera
 from backend.recorder.capture import Capture, OpenFolder, Plan, rtsp_input
 from backend.recorder.clips import REQUESTED, ClipMaker
+from backend.recorder.glance import Glance
 from backend.recorder.index import Index
 from backend.recorder.policy import Policy, RecordingSettings, effective, load_defaults
 from backend.recorder.state import board
@@ -45,8 +49,11 @@ class RecorderWorker(Worker):
         self.index = Index(self.db, settings.data_dir)
         self.keeper = StorageKeeper(self.db, self.redis, self.bus, settings.data_dir)
         self.clips = ClipMaker(self.db, self.bus, settings.data_dir)
+        self.glance = Glance(self.db, self.bus, settings.data_dir, self._open_files, self._photo_now)
         self.defaults = RecordingSettings()
         self.plans: dict[UUID, tuple[str, Plan]] = {}
+        # Nome de cada câmera na central de vídeo.
+        self.sources: dict[UUID, str] = {}
         self.policies: dict[UUID, Policy] = {}
         self.captures: dict[UUID, Capture] = {}
         self.wake = asyncio.Event()
@@ -73,6 +80,7 @@ class RecorderWorker(Worker):
             group.create_task(self.every(24 * 3600, self.reconcile))
             for _ in range(_CLIP_JOBS):
                 group.create_task(self.every(3, self.clips.work, wake=self.clips.wake, slowest=15))
+                group.create_task(self.glance.run())
 
     async def cleanup(self) -> None:
         captures = [*self.captures.values()]
@@ -96,6 +104,7 @@ class RecorderWorker(Worker):
                     self.wake.set()
                 case _ if message.get("type") == REQUESTED:
                     self.clips.wake.set()
+                    self.glance.want(message["data"]["id"])
                 case _ if message.get("type") == PURGE_REQUESTED:
                     self.tidy.set()
 
@@ -105,7 +114,7 @@ class RecorderWorker(Worker):
         async with self.db.session() as session:
             self.defaults = await load_defaults(session)
             cameras = list(await session.scalars(select(Camera)))
-            plans, policies = {}, {}
+            plans, policies, sources = {}, {}, {}
             for camera in cameras:
                 policy = policies[camera.id] = effective(camera, self.defaults)
                 if not camera.enabled or policy.mode == "off":
@@ -116,6 +125,7 @@ class RecorderWorker(Worker):
                     continue  # o serviço de câmeras já mostra o motivo
                 measured = camera.streams.get(policy.stream) or camera.streams.get("main") or {}
                 address = f"{self.settings.go2rtc_rtsp_url}/{source.name}"
+                sources[camera.id] = source.name
                 plans[camera.id] = (
                     camera.name,
                     Plan(
@@ -123,7 +133,7 @@ class RecorderWorker(Worker):
                         convert=measured.get("codec") not in _COPIED,
                     ),
                 )  # fmt: skip
-        self.plans, self.policies = plans, policies
+        self.plans, self.policies, self.sources = plans, policies, sources
         self._reload, self._loaded_at = False, time.monotonic()
 
     async def follow(self) -> None:
@@ -147,6 +157,20 @@ class RecorderWorker(Worker):
             capture.name = name
         await self._allow()
         await self._report()
+
+    def _open_files(self, camera_id: UUID) -> list[Path]:
+        """O que está sendo gravado agora, do mais novo para o mais antigo."""
+        capture = self.captures.get(camera_id)
+        return sorted(capture.folder.glob("*.ts"), reverse=True) if capture else []
+
+    async def _photo_now(self, camera_id: UUID) -> bytes | None:
+        name = self.sources.get(camera_id)
+        if name is None:
+            return None
+        try:
+            return await snapshot(self.settings.go2rtc_rtsp_url, name, width=1920)
+        except CameraUnreachableError:
+            return None
 
     def _retire(self, capture: Capture) -> None:
         job = asyncio.create_task(capture.stop())

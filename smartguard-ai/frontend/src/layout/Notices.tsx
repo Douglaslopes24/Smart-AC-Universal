@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IconButton, toneIcon, toneText } from '@/components/ui'
+import { sourceOf } from '@/features/behavior/event-look'
 import { EVENT, levels, LEVELS } from '@/lib/behavior'
 import { cx } from '@/lib/cx'
 import { timeOfDay } from '@/lib/format'
@@ -9,7 +10,7 @@ import { useLive } from '@/lib/realtime'
 import { useCan } from '@/lib/session'
 import type { BehaviorEvent, BehaviorNews } from '@/lib/types'
 
-/** Um aviso ainda não visto. O mesmo acontecimento na mesma câmera aumenta a conta, e não a lista. */
+/** Um aviso ainda não visto. O mesmo acontecimento na mesma câmera, ou no mesmo sensor, aumenta a conta, e não a lista. */
 interface Notice {
   event: BehaviorEvent
   times: number
@@ -27,7 +28,9 @@ export function useNotices() {
   useLive<BehaviorNews>(EVENT, ({ news, event }) => {
     if (news !== 'new' || !event.notify || !can('incidents.view')) return
     setNotices((old) => {
-      const known = old.find((item) => item.event.camera_id === event.camera_id && item.event.title === event.title)
+      const known = old.find(
+        (item) => item.event.camera_id === event.camera_id && item.event.sensor_id === event.sensor_id && item.event.title === event.title,
+      )
       return [{ event, times: (known?.times ?? 0) + 1 }, ...old.filter((item) => item !== known)].slice(0, MOST)
     })
   })
@@ -77,7 +80,7 @@ export function NoticeList({ notices, seen }: NoticesProps) {
                     <span className="min-w-0 text-sm">
                       <span className="line-clamp-3 leading-snug font-semibold">{event.title}</span>
                       <span className="block truncate text-soft">
-                        {timeOfDay(event.occurred_at)}, {event.camera_name}
+                        {timeOfDay(event.occurred_at)}, {sourceOf(event)}
                       </span>
                       {times > 1 && <span className="block text-soft">{times} vezes</span>}
                     </span>
@@ -102,7 +105,7 @@ export function NoticeStrip({ notices, seen }: NoticesProps) {
           <Link to={address(first)} onClick={() => seen(first)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-4">
             <LevelIcon notice={first} />
             <span className="truncate text-[0.95rem] font-semibold">{first.event.title}</span>
-            <span className="shrink-0 text-sm text-soft">{notices.length > 1 ? `e mais ${notices.length - 1}` : first.event.camera_name}</span>
+            <span className="shrink-0 text-sm text-soft">{notices.length > 1 ? `e mais ${notices.length - 1}` : sourceOf(first.event)}</span>
           </Link>
           <IconButton label="Dispensar os avisos" icon={X} onClick={() => seen()} />
         </section>

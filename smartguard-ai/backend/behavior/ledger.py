@@ -15,7 +15,7 @@ from backend.risk_engine.levels import LEVELS, Level
 _RANK: dict[Stage, int] = {"detection": 0, "suspicion": 1, "confirmed": 2}
 # Sem ser vista por este tempo, a situação acabou. Voltando antes do segundo prazo, é a mesma.
 _GRACE = 3.0
-_REARM = 60.0
+REARM = 60.0
 # Um acontecimento longo é gravado de tempos em tempos, para uma queda não apagar a duração dele.
 _SAVE_SECONDS = 15.0
 _FORGET = 7200.0
@@ -46,12 +46,12 @@ class Finding:
 
 @dataclass(frozen=True, slots=True)
 class Who:
-    """Quem estava em cena quando o acontecimento começou."""
+    """Quem ou o que estava em cena quando o acontecimento começou. Fogo, água e sensores não têm trajetória."""
 
-    track: str
+    track: str | None
     kind: str
     since: float
-    box: list[float]
+    box: list[float] | None
 
 
 @dataclass(slots=True)
@@ -98,7 +98,7 @@ class Ledger:
         for finding, who in findings:
             present.add(finding.key)
             entry = self.entries.get(finding.key)
-            if entry is None or not (entry.active or finding.once or at - entry.seen <= _REARM):
+            if entry is None or not (entry.active or finding.once or at - entry.seen <= REARM):
                 changes.append(self._open(finding, who, at, entry.number + 1 if entry else 1))
             else:
                 changes += self._continue(finding, entry, at)

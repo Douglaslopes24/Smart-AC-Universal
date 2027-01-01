@@ -1,4 +1,4 @@
-"""O que o motor de comportamento percebeu: lista, detalhes, fotos e contagens."""
+"""Os acontecimentos, de comportamento e do ambiente: lista, detalhes, fotos e contagens."""
 
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -16,9 +16,10 @@ from backend.api.routers.recordings import End, Start, check_period
 from backend.api.schemas import Output, Page
 from backend.auth.permissions import Permission
 from backend.behavior import history
-from backend.behavior.catalog import BEHAVIORS
+from backend.behavior.catalog import Family
 from backend.behavior.events import summary
 from backend.behavior.policy import CAMERA_RULES  # também registra os ajustes de comportamento no painel
+from backend.behavior.registry import OCCURRENCES
 from backend.core.clock import utcnow
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
 from backend.recorder.files import clip_folder
@@ -39,14 +40,20 @@ class RuleOut(Output):
     label: str
     description: str
     experimental: bool
+    # "behavior" é o que alguém fez. "environment" é fogo, fumaça, água e sensores.
+    family: Family
     # Pode ser desligado em uma câmera. Os outros só existem em zonas desenhadas para eles.
     by_camera: bool
 
 
 class EventOut(Output):
     id: UUID
+    # Um acontecimento de sensor pode não ter câmera por perto. Um de câmera não tem sensor.
     camera_id: UUID | None
-    camera_name: str
+    camera_name: str | None
+    sensor_id: UUID | None
+    sensor_name: str | None
+    environment_name: str | None
     is_simulation: bool
     zone_id: UUID | None
     zone_name: str | None
@@ -57,7 +64,7 @@ class EventOut(Output):
     experimental: bool
     notify: bool
     kind: str
-    track_id: UUID
+    track_id: UUID | None
     started_at: datetime
     occurred_at: datetime
     ended_at: datetime
@@ -105,13 +112,13 @@ def event_out(event: BehaviorEvent) -> EventOut:
 
 @router.get("/rules")
 async def rules(_: Viewer) -> list[RuleOut]:
-    """Os comportamentos que o sistema procura."""
+    """Tudo o que o sistema procura."""
     return [
         RuleOut(
             key=item.key, label=item.label, description=item.description, experimental=item.experimental,
-            by_camera=item.key in CAMERA_RULES,
+            family=item.family, by_camera=item.key in CAMERA_RULES,
         )
-        for item in BEHAVIORS.values()
+        for item in OCCURRENCES.values()
     ]  # fmt: skip
 
 
@@ -209,14 +216,15 @@ async def photo(
         if number >= len(passes):
             raise not_found("Foto")
         track_id = UUID(passes[number][0])
-    track = await session.get(ObjectTrack, track_id)
+    track = await session.get(ObjectTrack, track_id) if track_id else None
     if track is not None and track.photo:
         # A foto melhora enquanto a pessoa está em cena: só depois ela pode ficar guardada no navegador.
         seconds = 30 if track.active else 86_400
         path = photo_path(track.id, track.camera_id, track.started_at)
         return send_file(settings, path, "image/jpeg", seconds=seconds)
-    # As passagens vencem antes dos vídeos: depois disso, resta a imagem do momento.
+    # As passagens vencem antes dos vídeos, e o que é do ambiente não tem passagem: resta a imagem do momento.
     clip = await session.get(Clip, event.clip_id) if event.clip_id and number is None else None
-    if clip is None or clip.status != "ready":
+    if clip is None:
         raise not_found("Foto")
-    return send_file(settings, clip_folder(clip.id, clip.started_at) / "thumb.jpg", "image/jpeg")
+    path = clip_folder(clip.id, clip.created_at) / "thumb.jpg"
+    return send_file(settings, path, "image/jpeg", seconds=86_400 if clip.status == "ready" else 30)

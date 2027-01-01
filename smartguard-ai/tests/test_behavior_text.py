@@ -75,4 +75,4 @@ def test_records_from_other_versions_still_have_a_text():
         "Uma pessoa passou por uma zona apagada do lado A para o lado B."
     )
     assert (title("crossing", "Muro"), title("pacing", None)) == ("Cruzamento de perímetro: Muro", "Vai e vem")
-    assert title("futuro", None) == "Comportamento"
+    assert title("futuro", None) == "Acontecimento"

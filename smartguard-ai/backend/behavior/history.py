@@ -86,15 +86,16 @@ async def marks(session: AsyncSession, camera_id: uuid.UUID, start: datetime, en
     event = BehaviorEvent
     rows = await session.execute(
         select(
-            event.id, event.occurred_at, event.ended_at, event.level, event.rule, event.zone_name, event.clip_id
+            event.id, event.occurred_at, event.ended_at, event.level, event.rule, event.zone_name, event.stage,
+            event.clip_id,
         )
         .where(event.camera_id == camera_id, event.occurred_at >= start, event.occurred_at < end)
         .order_by(event.occurred_at.desc()).limit(_MAX_MARKS)
     )  # fmt: skip
-    found = [
-        Mark(row.id, row.occurred_at, row.ended_at, row.level, title(row.rule, row.zone_name), row.clip_id)
-        for row in rows
-    ]
+    found = []
+    for row in rows:
+        name = title(row.rule, row.zone_name, row.stage)
+        found.append(Mark(row.id, row.occurred_at, row.ended_at, row.level, name, row.clip_id))
     # Em um dia com acontecimentos demais, ficam os mais novos.
     return found[::-1]
 

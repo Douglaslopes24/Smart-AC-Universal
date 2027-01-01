@@ -134,10 +134,11 @@ function Known() {
   const { data, error, refetch } = useBehaviorRules()
   if (error) return <LoadError error={error} retry={() => void refetch()} />
   if (!data) return <Loading />
+  const known = data.filter((rule) => rule.family === 'behavior')
   return (
-    <Panel title={`O que o sistema procura: ${number(data.length)} comportamentos`}>
+    <Panel title={`O que o sistema procura: ${number(known.length)} comportamentos`}>
       <ul className="-my-1 grid gap-x-8 sm:grid-cols-2">
-        {data.map((rule) => {
+        {known.map((rule) => {
           const Icon = ruleIcon(rule.key)
           return (
             <li key={rule.key} className="flex items-start gap-3 py-2.5">

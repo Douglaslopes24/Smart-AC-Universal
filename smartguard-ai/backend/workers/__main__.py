@@ -9,6 +9,7 @@ WORKERS = {
     "recorder": ("backend.recorder.worker", "RecorderWorker"),
     "vision": ("backend.detection.worker", "VisionWorker"),
     "engine": ("backend.behavior.worker", "EngineWorker"),
+    "integrations": ("backend.integrations.worker", "IntegrationsWorker"),
 }
 
 

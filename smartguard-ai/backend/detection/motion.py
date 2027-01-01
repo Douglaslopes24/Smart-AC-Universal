@@ -27,6 +27,8 @@ class MotionDetector:
         self._before: deque[tuple[float, np.ndarray]] = deque()
         self._habit: np.ndarray | None = None
         self._noise = 2.0
+        # Quanto cada ponto da última imagem mudou em um segundo, em tons de cinza.
+        self.change: np.ndarray | None = None
 
     def look(self, luma: np.ndarray, at: float) -> Motion:
         """``luma`` é a imagem em tons de cinza. A primeira imagem conta como movimento novo."""
@@ -35,7 +37,7 @@ class MotionDetector:
         current = small.astype(np.float32)
         if self._before and (self._before[-1][1].shape != current.shape or at < self._before[-1][0]):
             self._before.clear()
-            self._habit = None
+            self._habit = self.change = None
         seconds = at - self._before[-1][0] if self._before else 0.0
         self._before.append((at, current))
         while len(self._before) > 2 and at - self._before[1][0] >= _BEFORE_SECONDS:
@@ -46,7 +48,7 @@ class MotionDetector:
         reference = self._before[0][1]
         # Uma nuvem ou o ajuste de brilho da câmera muda a imagem toda por igual: não é movimento.
         shift = float(np.median(current - reference))
-        difference = np.abs(current - reference - shift)
+        difference = self.change = np.abs(current - reference - shift)
         # À noite a imagem tem mais chuvisco, e o limite sobe junto com ele.
         self._noise += min(seconds, 1.0) * 0.3 * (float(np.median(difference)) - self._noise)
         changed = cv2.dilate(

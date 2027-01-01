@@ -1,0 +1,57 @@
+# Casa de testes para o Home Assistant de verdade. Os sensores são simulados: cada um segue um interruptor virtual.
+# Como usar: docs/INSTALL.md, seção "Conferir com um Home Assistant de testes".
+default_config:
+
+homeassistant:
+  name: Casa de testes (simulação)
+  time_zone: America/Sao_Paulo
+  language: pt-BR
+  country: BR
+  unit_system: metric
+
+logger:
+  default: warning
+
+input_boolean:
+  fumaca_cozinha:
+    name: Simular fumaça na cozinha
+  agua_lavanderia:
+    name: Simular vazamento na lavanderia
+  gas_cozinha:
+    name: Simular gás na cozinha
+  pilha_cozinha:
+    name: Simular detector da cozinha sem pilha
+
+input_number:
+  temperatura_forno:
+    name: Simular temperatura do forno
+    min: 0
+    max: 200
+    initial: 28
+    unit_of_measurement: °C
+
+template:
+  - binary_sensor:
+      - name: Fumaça da cozinha
+        unique_id: simulado_fumaca_cozinha
+        default_entity_id: binary_sensor.fumaca_cozinha
+        device_class: smoke
+        state: "{{ is_state('input_boolean.fumaca_cozinha', 'on') }}"
+        availability: "{{ is_state('input_boolean.pilha_cozinha', 'off') }}"
+      - name: Vazamento na lavanderia
+        unique_id: simulado_agua_lavanderia
+        default_entity_id: binary_sensor.agua_lavanderia
+        device_class: moisture
+        state: "{{ is_state('input_boolean.agua_lavanderia', 'on') }}"
+      - name: Gás na cozinha
+        unique_id: simulado_gas_cozinha
+        default_entity_id: binary_sensor.gas_cozinha
+        device_class: gas
+        state: "{{ is_state('input_boolean.gas_cozinha', 'on') }}"
+    sensor:
+      - name: Temperatura do forno
+        unique_id: simulado_temperatura_forno
+        default_entity_id: sensor.temperatura_forno
+        device_class: temperature
+        unit_of_measurement: °C
+        state: "{{ states('input_number.temperatura_forno') }}"

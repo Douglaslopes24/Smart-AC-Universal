@@ -8,6 +8,8 @@ from backend.risk_engine.levels import Level
 # Detecção: algo foi visto. Suspeita: um comportamento foi medido. Confirmado: o fato se manteve o bastante.
 Stage = Literal["detection", "suspicion", "confirmed"]
 STAGES: dict[Stage, str] = {"detection": "Detecção", "suspicion": "Suspeita", "confirmed": "Confirmado"}
+# De onde vem o acontecimento: de como alguém se move, ou do ambiente (fogo, fumaça, água e sensores).
+Family = Literal["behavior", "environment"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +21,9 @@ class Behavior:
     level: Level = "attention"
     # Método que ainda não foi validado com vídeo real suficiente. Nunca chega a "confirmado" sozinho.
     experimental: bool = False
+    family: Family = "behavior"
+    # Nome depois de confirmado, quando o de antes diz que é só uma possibilidade.
+    confirmed: str = ""
 
 
 BEHAVIORS: dict[str, Behavior] = {

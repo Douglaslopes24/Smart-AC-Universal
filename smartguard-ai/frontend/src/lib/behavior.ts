@@ -22,6 +22,12 @@ export const stages: Record<Stage, { label: string; hint: string }> = {
   suspicion: { label: 'Suspeita', hint: 'Um comportamento foi medido. Não quer dizer que alguém fez algo errado.' },
   confirmed: { label: 'Confirmado', hint: 'O fato se manteve por tempo suficiente para não ser um engano da câmera.' },
 }
+/** No ambiente, quem confirma é um sensor físico. */
+export const environmentStages: Record<Stage, { label: string; hint: string }> = {
+  detection: stages.detection,
+  suspicion: { label: 'Não confirmado', hint: 'Só a câmera viu. Nenhum sensor do mesmo lugar acionou.' },
+  confirmed: { label: 'Confirmado', hint: 'Um sensor físico acionou.' },
+}
 
 const EVENTS_KEY = ['behavior-events']
 export const TODAY_KEY = ['behavior-today']

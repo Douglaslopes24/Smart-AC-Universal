@@ -16,14 +16,14 @@ from sqlalchemy import ColumnElement, delete, literal_column, select, text, upda
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.behavior.catalog import BEHAVIORS
 from backend.behavior.ledger import Change, News, Occurrence
 from backend.behavior.policy import HourProfile
+from backend.behavior.registry import OCCURRENCES
 from backend.behavior.scene import Visit
 from backend.behavior.text import title
 from backend.core.clock import utcnow
 from backend.core.ids import named_uuid7
-from backend.database.models import BehaviorEvent, Camera, Clip, Zone, ZoneVisit
+from backend.database.models import BehaviorEvent, Camera, Clip, Sensor, Zone, ZoneVisit
 from backend.database.session import Database
 from backend.recorder import clips, policy
 from backend.risk_engine.levels import Level, at_least
@@ -66,9 +66,11 @@ def _when(seconds: float) -> datetime:
 @dataclass(frozen=True, slots=True)
 class EventRow:
     id: uuid.UUID
-    camera_id: uuid.UUID
+    # Um sensor pode não ter câmera por perto. Uma câmera nunca vem sem identificador.
+    camera_id: uuid.UUID | None
     news: News
     occurrence: Occurrence
+    sensor_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,12 +90,13 @@ class Saved:
     clip: uuid.UUID | None = None
 
 
-def event_row(camera_id: uuid.UUID, change: Change) -> EventRow:
+def event_row(camera_id: uuid.UUID | None, change: Change, sensor_id: uuid.UUID | None = None) -> EventRow:
     """O começo da passagem é o que há de mais estável: não depende de onde a leitura recomeçou."""
     entry = change.occurrence
-    event_id = named_uuid7(entry.who.since, "event", change.key, entry.who.track, entry.number)
+    source = entry.who.track or sensor_id or camera_id
+    event_id = named_uuid7(entry.who.since, "event", change.key, source, entry.number)
     # A cópia congela os números. O motor continua mudando o original.
-    return EventRow(event_id, camera_id, change.news, replace(entry))
+    return EventRow(event_id, camera_id, change.news, replace(entry), sensor_id)
 
 
 def visit_row(camera_id: uuid.UUID, visit: Visit) -> VisitRow:
@@ -119,10 +122,16 @@ class EventStore:
         if isinstance(item, Visit):
             visit = visit_row(camera_id, item)
             self.visits[visit.id] = visit
+            self._limit()
         else:
-            event = event_row(camera_id, item)
-            older = self.events.get(event.id)
-            self.events[event.id] = _merged(older, event) if older else event
+            self.put_event(event_row(camera_id, item))
+
+    def put_event(self, event: EventRow) -> None:
+        older = self.events.get(event.id)
+        self.events[event.id] = _merged(older, event) if older else event
+        self._limit()
+
+    def _limit(self) -> None:
         if len(self.events) + len(self.visits) > _MAX_PENDING:
             (self.visits or self.events).popitem(last=False)
             if not self._warned:
@@ -155,34 +164,39 @@ class EventStore:
             self.visits.move_to_end(visit.id, last=False)
 
     async def _save(self, session: AsyncSession, events: list[EventRow], visits: list[VisitRow]) -> list[Saved]:
-        # Uma câmera ou zona apagada neste intervalo não pode derrubar o lote das outras.
-        wanted = {row.camera_id for row in (*events, *visits)}
+        # Uma câmera, um sensor ou uma zona apagada neste intervalo não pode derrubar o lote dos outros.
+        wanted = {row.camera_id for row in (*events, *visits) if row.camera_id}
         found = select(Camera).where(Camera.id.in_(wanted)).with_for_update(key_share=True, of=Camera)
         cameras = {camera.id: camera for camera in await session.scalars(found)}
+        wanted = {row.sensor_id for row in events if row.sensor_id}
+        known_sensors = select(Sensor).where(Sensor.id.in_(wanted)).with_for_update(key_share=True, of=Sensor)
+        sensors = {sensor.id: sensor for sensor in await session.scalars(known_sensors)} if wanted else {}
         named = {uuid.UUID(row.visit.zone_id) for row in visits}
         named |= {uuid.UUID(row.occurrence.zone_id) for row in events if row.occurrence.zone_id}
         zones = {*await session.scalars(select(Zone.id).where(Zone.id.in_(named)).with_for_update(key_share=True))}
         known = [row for row in visits if row.camera_id in cameras and uuid.UUID(row.visit.zone_id) in zones]
         if known:
             await _keep_visits(session, known)
-        orphans = [row.id for row in events if row.camera_id not in cameras]
-        if orphans:
-            gone = update(BehaviorEvent).where(BehaviorEvent.id.in_(orphans)).values(active=False)
-            await session.execute(gone)
-        saved = []
-        defaults = await policy.load_defaults(session) if events else None
+        gone, saved = [], []
+        defaults = await policy.load_defaults(session) if events else policy.RecordingSettings()
         for row in events:
-            camera = cameras.get(row.camera_id)
-            if camera is None or defaults is None:
+            camera = cameras.get(row.camera_id) if row.camera_id else None
+            sensor = sensors.get(row.sensor_id) if row.sensor_id else None
+            if (sensor if row.sensor_id else camera) is None:
+                gone.append(row.id)
                 continue
-            event, created = await _keep_event(session, row, camera, zones)
+            event, created = await _keep_event(session, row, camera, sensor, zones)
             clip, grew = None, created or row.news == "stage"
-            if grew and event.clip_id is None and at_least(event.level, self.clip_level):  # type: ignore[arg-type]
+            serious = at_least(event.level, self.clip_level)  # type: ignore[arg-type]
+            if camera is not None and grew and event.clip_id is None and serious:
                 clip = await _evidence(session, event, camera, policy.effective(camera, defaults))
             # Processado de novo depois de uma queda, o que era novo já foi anunciado.
             news: News = "new" if created else "stage" if row.news == "new" else row.news
             if news in ("new", "stage", "end"):
                 saved.append(Saved(event, news, clip))
+        if gone:
+            over = update(BehaviorEvent).where(BehaviorEvent.id.in_(gone)).values(active=False)
+            await session.execute(over)
         return saved
 
     async def recover(self) -> None:
@@ -225,16 +239,23 @@ async def _keep_visits(session: AsyncSession, rows: list[VisitRow]) -> None:
 
 
 async def _keep_event(
-    session: AsyncSession, row: EventRow, camera: Camera, zones: set[uuid.UUID]
+    session: AsyncSession, row: EventRow, camera: Camera | None, sensor: Sensor | None, zones: set[uuid.UUID]
 ) -> tuple[BehaviorEvent, bool]:
     """Devolve o registro e se ele acabou de nascer."""
     entry = row.occurrence
     zone_id = uuid.UUID(entry.zone_id) if entry.zone_id else None
+    source = sensor or camera
+    place = source.environment if source else None
     statement = insert(BehaviorEvent).values(
-        id=row.id, camera_id=camera.id, camera_name=camera.name, is_simulation=camera.is_simulation,
+        id=row.id, camera_id=camera.id if camera else None, camera_name=camera.name if camera else None,
+        sensor_id=sensor.id if sensor else None, sensor_name=sensor.name if sensor else None,
+        environment_name=place.name if place else None,
+        # Um sensor de verdade não vira simulação por ter uma câmera de teste por perto.
+        is_simulation=camera is not None and sensor is None and camera.is_simulation,
         zone_id=zone_id if zone_id in zones else None, zone_name=entry.zone_name, zone_kind=entry.zone_kind,
-        rule=entry.rule, stage=entry.stage, level=entry.level, experimental=BEHAVIORS[entry.rule].experimental,
-        notify=entry.notify, kind=entry.who.kind, track_id=uuid.UUID(entry.who.track),
+        rule=entry.rule, stage=entry.stage, level=entry.level, experimental=OCCURRENCES[entry.rule].experimental,
+        notify=entry.notify, kind=entry.who.kind,
+        track_id=uuid.UUID(entry.who.track) if entry.who.track else None,
         started_at=_when(entry.started), occurred_at=_when(entry.occurred),
         ended_at=_when(max(entry.seen, entry.started)), active=entry.active,
         confirmed_at=_when(entry.confirmed) if entry.confirmed else None, box=entry.who.box, details=entry.details,
@@ -256,12 +277,12 @@ async def _evidence(
 ) -> uuid.UUID | None:
     """Liga o acontecimento a um vídeo com as margens inteiras em volta dele, o de um vizinho ou um novo.
 
-    Devolve o identificador quando foi preciso encomendar outro.
+    Devolve o identificador quando o gravador precisa saber: um vídeo novo, ou um que passou a ser deste instante.
     """
     if rules.mode == "off":
         return None
     start, end = event.occurred_at - rules.pre, event.occurred_at + rules.post
-    name = title(event.rule, event.zone_name)[:160]
+    name = title(event.rule, event.zone_name, event.stage)[:160]
     details = {"rule": event.rule, "event": str(event.id), "level": event.level}
     # Um vídeo que o gravador está pegando neste instante fica de fora.
     near = (
@@ -282,6 +303,8 @@ async def _evidence(
         if waiting and not at_least(clip.details.get("level", "info"), event.level):
             # O nome e a foto de capa são do mais grave.
             clip.occurred_at, clip.title, clip.details = event.occurred_at, name, details
+            event.clip_id = clip.id
+            return clip.id
         event.clip_id = clip.id
         return None
     clip = clips.request(

@@ -221,10 +221,10 @@ async def clip_file(
     ip: ClientIp,
     download: bool = False,
 ) -> Response:
-    clip = await _get(session, clip_id)
-    if clip.status != "ready":
+    clip, name = await _get(session, clip_id), None
+    # A foto sai logo depois do acontecimento, bem antes do vídeo.
+    if clip.status != "ready" and file == "video.mp4":
         raise ApiError(409, "not_ready", "Este clipe ainda não está pronto.")
-    name = None
     if download:
         if not principal.can(Permission.RECORDINGS_EXPORT):
             raise ApiError(403, "forbidden", "Seu perfil não tem permissão para isso.")
@@ -236,4 +236,5 @@ async def clip_file(
             details={"name": clip.camera_name, "from": clip.started_at.isoformat(), "file": file},
         )  # fmt: skip
     path = clip_folder(clip.id, clip.created_at) / file
-    return send_file(settings, path, "video/mp4" if file == "video.mp4" else "image/jpeg", download=name)
+    kind = "video/mp4" if file == "video.mp4" else "image/jpeg"
+    return send_file(settings, path, kind, download=name, seconds=86_400 if clip.status == "ready" else 30)

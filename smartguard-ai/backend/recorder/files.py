@@ -85,8 +85,9 @@ def scan_day(data_dir: Path, camera_id: uuid.UUID, day: str) -> Iterator[tuple[d
                     yield found
 
 
-def clip_folder(clip_id: uuid.UUID, started_at: datetime) -> PurePosixPath:
-    return PurePosixPath(CLIPS, f"{started_at.astimezone(UTC):%Y-%m-%d}", str(clip_id))
+def clip_folder(clip_id: uuid.UUID, created_at: datetime) -> PurePosixPath:
+    """Pelo dia do pedido, que nunca muda. O começo do vídeo muda quando ele fica pronto, e pode ser da véspera."""
+    return PurePosixPath(CLIPS, f"{created_at.astimezone(UTC):%Y-%m-%d}", str(clip_id))
 
 
 def cover(segments: Iterable[Segment]) -> list[Segment]:

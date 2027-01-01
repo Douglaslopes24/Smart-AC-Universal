@@ -13,16 +13,16 @@ import { camera, fake, me, openPanel, reply, tell, usePanelServer } from './pain
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 const happened = (changes: Partial<BehaviorEvent> = {}): BehaviorEvent => ({
-  id: 'e1', camera_id: 'c1', camera_name: 'Quintal', is_simulation: false, zone_id: 'z1', zone_name: 'Jardim', zone_kind: 'protected',
+  id: 'e1', camera_id: 'c1', camera_name: 'Quintal', sensor_id: null, sensor_name: null, environment_name: null, is_simulation: false, zone_id: 'z1', zone_name: 'Jardim', zone_kind: 'protected',
   rule: 'intrusion', stage: 'confirmed', level: 'suspect', experimental: false, notify: true, kind: 'person', track_id: 't1',
   started_at: minutesAgo(5), occurred_at: minutesAgo(5), ended_at: minutesAgo(4), active: false, confirmed_at: minutesAgo(5), box: null,
   details: { seconds: 60 }, clip_id: null, title: 'Entrada em área restrita: Jardim', text: 'Uma pessoa entrou na zona Jardim e ficou 1 min.',
   ...changes,
 })
 const rules: BehaviorRule[] = [
-  { key: 'intrusion', label: 'Entrada em área restrita', description: 'Alguém entrou.', experimental: false, by_camera: false },
-  { key: 'standing', label: 'Parada por muito tempo', description: 'Alguém parou.', experimental: false, by_camera: true },
-  { key: 'pacing', label: 'Vai e vem', description: 'Alguém vai e volta.', experimental: false, by_camera: true },
+  { key: 'intrusion', label: 'Entrada em área restrita', description: 'Alguém entrou.', experimental: false, by_camera: false, family: 'behavior' },
+  { key: 'standing', label: 'Parada por muito tempo', description: 'Alguém parou.', experimental: false, by_camera: true, family: 'behavior' },
+  { key: 'pacing', label: 'Vai e vem', description: 'Alguém vai e volta.', experimental: false, by_camera: true, family: 'behavior' },
 ]
 const settings: BehaviorSettings = {
   standing_seconds: 120, pacing_turns: 4, approaches: 3, repeated: 3, repeated_minutes: 30, areas: 3, running_speed: 2.8,
@@ -57,7 +57,7 @@ describe('o que o sistema percebeu', () => {
     // "Hoje" começa à meia-noite do local, e não do aparelho.
     expect(asked[0]!.searchParams.get('since')).toMatch(/T03:00:00\.000Z$/)
     fireEvent.change(screen.getByLabelText('Nível'), { target: { value: 'suspect' } })
-    fireEvent.change(await screen.findByLabelText('Comportamento'), { target: { value: 'pacing' } })
+    fireEvent.change(await screen.findByLabelText('Tipo'), { target: { value: 'pacing' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tudo' }))
     await waitFor(() => expect(asked.at(-1)!.search).toBe('?limit=24&level=suspect&rule=pacing'))
     expect(location.search).toBe('?nivel=suspect&tipo=pacing&periodo=tudo')
