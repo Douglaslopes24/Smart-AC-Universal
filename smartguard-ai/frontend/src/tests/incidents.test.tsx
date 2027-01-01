@@ -150,6 +150,24 @@ describe('incidentes', () => {
     expect(await screen.findByText('Uma pessoa correu a 20 km/h.')).toBeTruthy()
   })
 
+  it('com fogo ou fumaça, pede para conferir enquanto dura', async () => {
+    const alarm = event({
+      rule: 'smoke_sensor', kind: 'sensor', level: 'critical', title: 'Sensor de fumaça acionado', text: 'O sensor está acionado há 6 s.', active: true,
+      camera_id: null, camera_name: null, sensor_id: 's1', sensor_name: 'Porão', clip_id: null, track_id: null, zone_id: null, zone_name: null,
+    })
+    let current = detail({ theme: 'fire', open: true, level: 'critical', score: 80, title: alarm.title, lead: alarm, timeline: [alarm] })
+    fake.routes['GET /api/v1/incidents/i1'] = () => [200, current]
+    await openPanel('/incidentes/i1')
+    expect((await screen.findByRole('alert')).textContent).toContain('193')
+    await waitFor(() => expect(fake.sockets).toHaveLength(1))
+    // O sensor normalizou. O incidente ainda espera alguns minutos antes de ser dado por encerrado.
+    const over = { ...alarm, active: false, text: 'O sensor ficou acionado por 20 s.' }
+    current = { ...current, lead: over, timeline: [over] }
+    act(() => tell('behavior.event', { news: 'end', event: over }))
+    expect(await screen.findByText('O sensor ficou acionado por 20 s.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('guarda o que alguém concluiu com um toque, e deixa mudar', async () => {
     let current = detail()
     fake.routes['GET /api/v1/incidents/i1'] = () => [200, current]

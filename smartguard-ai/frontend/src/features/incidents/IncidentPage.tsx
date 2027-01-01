@@ -25,16 +25,16 @@ const FIRST = 12
 const action = 'inline-flex min-h-11 items-center gap-2 rounded-field border border-line bg-raised px-4 text-[0.95rem] font-semibold hover:border-faint'
 
 /** O que fazer antes de qualquer outra coisa, enquanto ainda está acontecendo. */
-function Urgent({ incident }: { incident: Incident }) {
-  const { open, level, theme, lead } = incident
-  if (!open) return null
-  if (lead && isBurning(lead))
+function Urgent({ incident }: { incident: IncidentDetail }) {
+  const { open, level, theme, timeline } = incident
+  if (timeline.some((event) => event.active && isBurning(event)))
     return (
       <Notice tone="critical" title="Confira agora">
         Se houver fogo, fumaça ou gás, saia do local e ligue 193, o número dos bombeiros.
       </Notice>
     )
-  if (theme === 'people' && level === 'critical')
+  // Quem cruzou um muro pode continuar lá dentro, fora da vista das câmeras.
+  if (open && theme === 'people' && level === 'critical')
     return (
       <Notice tone="critical" title="Está acontecendo agora">
         Veja a câmera ao vivo antes de ir até lá. Em caso de perigo, ligue 190, o número da polícia.

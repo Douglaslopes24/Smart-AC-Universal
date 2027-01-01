@@ -160,7 +160,7 @@ Uma zona diz ao sistema o que importa em cada pedaço da imagem. Sem nenhuma zon
 |---|---|
 | Na zona | Horários, tempo máximo, direção permitida, sensibilidade, o que observar, nível e aviso |
 | Configurações, Câmeras, a câmera | O que observar fora das zonas e em que horário |
-| Configurações, Comportamento | Os limites gerais: segundos parado, voltas, passagens, velocidade e prazo do histórico |
+| Configurações, Comportamento | Os limites gerais: segundos parado, voltas, passagens, câmeras percorridas, velocidade e prazo do histórico |
 | Análise, Acontecimentos | Tudo o que foi percebido, com foto, vídeo e a explicação |
 
 Dicas que evitam avisos demais:
@@ -206,6 +206,43 @@ O SmartGuard lê os sensores que já estão no seu [Home Assistant](https://www.
 - Se o endereço do Home Assistant começa com `https://` e o certificado é seu, ligue *Aceitar certificado próprio*.
 
 O envio dos alertas para o Home Assistant, para usar em automações, faz parte da fase 10.
+
+## Incidentes e nota de risco
+
+Um **incidente** junta o que aconteceu no mesmo lugar e na mesma hora. Quem cruzou o muro, correu pelo quintal e parou diante da porta aparece uma vez só, com tudo em ordem, e gera um aviso só. Cada incidente tem uma nota de 0 a 100.
+
+| Nota | Nível | O que fazer |
+|---|---|---|
+| 0 a 24 | Informativo | Só para saber |
+| 25 a 49 | Atenção | Dê uma olhada quando puder |
+| 50 a 74 | Suspeito | Confira logo |
+| 75 a 100 | Crítico | Confira agora |
+
+A página do incidente mostra a conta, linha por linha:
+
+- Cada tipo de acontecimento soma os pontos dele uma vez, por mais que se repita.
+- **O nível escolhido para a zona é o mínimo.** Quem entra em uma zona crítica já começa em 75.
+- Somam pontos a madrugada, mais de uma câmera e mais de uma pessoa ao mesmo tempo.
+- Pessoas diferentes não somam entre si. Vale a conta de quem mais preocupa.
+- A possível escalada, que é experimental, não torna um incidente crítico sozinha.
+
+| Onde | O que |
+|---|---|
+| Incidentes | Lista com filtros e, em cada um, o vídeo, a conta da nota e o que aconteceu, em ordem |
+| Painel | O risco de agora, quantos esperam por alguém e os últimos incidentes |
+| Configurações, Nota de risco | Pontos de cada acontecimento, horários, em quanto tempo juntar e por quanto tempo guardar |
+| Configurações, Câmeras, a câmera | Pontos a mais ou a menos nos incidentes daquela câmera |
+
+**Confira e responda.** O número ao lado de *Incidentes* mostra quantos ninguém olhou ainda. Na página, toque em uma das respostas:
+
+- **Aconteceu de verdade:** os vídeos ficam guardados por um ano.
+- **Era algo normal** ou **O sistema se enganou:** o aviso sai da tela e os vídeos voltam ao prazo comum. Se a mesma pessoa fizer algo mais grave depois, o incidente volta para a lista. Outra pessoa abre um incidente novo.
+
+Dicas:
+
+- **Loja ou portaria com movimento de dia:** crie um horário com pontos negativos.
+- **Um acontecimento que só serve para contar:** deixe o peso dele em zero. Ele continua em Análise, mas não abre incidente.
+- **Um cofre ou uma entrada dos fundos:** some pontos naquela câmera.
 
 ## Configurações do arquivo `.env`
 
@@ -272,6 +309,7 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | Pessoas longe não são vistas | Use *Detalhe: Detalhada* ou *Sensibilidade: Alta*, ou aproxime a câmera |
 | Avisos demais de uma zona | Diminua a sensibilidade dela, defina horários ou aumente o tempo máximo |
 | Uma zona que nunca avisa | Veja se ela está ligada e dentro do horário, e se foi desenhada no chão |
+| Um incidente com nota alta demais, ou baixa demais | A página dele mostra de onde vieram os pontos. Mude o nível da zona, o peso do acontecimento ou o ajuste da câmera |
 
 ### Ambiente e sensores
 

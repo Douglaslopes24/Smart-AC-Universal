@@ -168,7 +168,7 @@ test('um acontecimento guarda foto e vídeo, com 15 s antes e 45 s depois, e abr
   }
 })
 
-test('avisa na hora em qualquer página, filtra e conta por zona', async () => {
+test('avisa na hora em qualquer página e leva ao incidente, filtra e conta por zona', async () => {
   const { browser, page, problems } = await openBrowser()
   try {
     await login(page)
@@ -180,10 +180,13 @@ test('avisa na hora em qualquer página, filtra e conta por zona', async () => {
     assert.match(await page.title(), /^\(\d+\) Sistema/)
     await shot(page, 'aviso-computador')
     await notice.click()
-    await page.getByRole('dialog').getByText('Situação', { exact: true }).waitFor()
-    assert.ok(new URL(page.url()).searchParams.has('evento'))
-    await page.keyboard.press('Escape')
+    await page.waitForURL('**/incidentes/*')
+    await page.getByRole('heading', { name: 'De onde vêm os pontos' }).waitFor()
 
+    // Do acontecimento também se chega ao incidente dele.
+    await page.goto(`${URL_BASE}/analise/comportamento?evento=${entrance.id}`)
+    await page.getByRole('dialog').getByRole('link', { name: 'Ver o incidente' }).waitFor()
+    await page.keyboard.press('Escape')
     await page.getByLabel('Câmera', { exact: true }).selectOption({ label: NAME })
     await page.getByLabel('Zona', { exact: true }).selectOption({ label: 'Caminho' })
     await page.getByLabel('Nível').selectOption({ label: 'Suspeito ou mais' })

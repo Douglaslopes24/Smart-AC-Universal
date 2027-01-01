@@ -150,11 +150,11 @@ test('um sensor acionado avisa na hora, guarda o vídeo da câmera do lugar e te
     await notice.waitFor({ timeout: 8_000 })
     console.log(`# aviso na tela em ${((Date.now() - start) / 1000).toFixed(1)} s`)
     await notice.click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByText('193', { exact: false }).waitFor()
-    await dialog.getByText(/^O sensor “Fumaça da cozinha” (acabou de acionar|está acionado)/).waitFor()
+    await page.getByRole('heading', { level: 1, name: 'Sensor de fumaça acionado' }).waitFor()
+    await page.getByText('193', { exact: false }).waitFor()
+    await page.getByText(/^O sensor “Fumaça da cozinha” (acabou de acionar|está acionado)/).waitFor()
     // A foto existe antes do vídeo.
-    await until('foto', 20, () => dialog.locator('img').first().evaluate((img) => img.naturalWidth > 20))
+    await until('foto', 20, () => page.locator('main img').first().evaluate((img) => img.naturalWidth > 20))
     await shot(page, 'sensor-acionado-computador')
 
     const [event] = await events(page, 'rule=smoke_sensor&limit=1')
@@ -165,14 +165,18 @@ test('um sensor acionado avisa na hora, guarda o vídeo da câmera do lugar e te
       return !now.active && now
     })
     assert.match(ended.text, /ficou acionado por \d+ s/)
-    await dialog.getByText('193', { exact: false }).waitFor({ state: 'detached' })
+    await page.getByText('193', { exact: false }).waitFor({ state: 'detached' })
     await until('vídeo', 120, async () => {
       const clip = await call(page, 'GET', `/clips/${event.clip_id}`)
       assert.notEqual(clip.status, 'failed', clip.error)
       return clip.status === 'ready'
     })
-    const video = dialog.locator('video')
+    const video = page.locator('main video')
     await until('tocar o vídeo', 15, () => video.evaluate((v) => v.played.length > 0 && v.currentTime > v.played.start(0) + 1))
+    // Um incidente só, crítico, e por isso guardado por mais tempo.
+    const incident = await call(page, 'GET', `/incidents/${new URL(page.url()).pathname.split('/').pop()}`)
+    assert.deepEqual([incident.theme, incident.level, incident.environment_name], ['fire', 'critical', PLACE])
+    assert.ok(incident.score >= 80 && Date.parse(incident.keep_until) > Date.now() + 300 * 86_400_000, JSON.stringify(incident.reasons))
     assert.deepEqual(problems, [])
   } finally {
     await browser.close()

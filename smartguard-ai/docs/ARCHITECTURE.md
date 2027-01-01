@@ -94,7 +94,7 @@ Todos os serviços Python usam a mesma base de código e a mesma imagem, mas rod
 1. `vision` lê o stream secundário, detecta com YOLO e associa as detecções com ByteTrack (seção 6.11).
 2. Cada atualização de rastro vai para um Redis Stream. A imagem é descartada depois da análise. Ficam uma foto pequena de quem passou e o trajeto.
 3. `engine` aplica as zonas, mede permanência, passagens, direção e velocidade, e gera **eventos comportamentais** (seção 6.12).
-4. O motor de risco agrupa eventos relacionados em um **incidente**, calcula a nota de 0 a 100 e guarda a explicação.
+4. Na mesma transação, o motor de risco coloca cada evento em um **incidente**, refaz a nota de 0 a 100 e guarda a explicação (seção 6.13).
 5. `engine` cria o pedido de evidência na tabela `clips` e o `recorder` monta o MP4 com pré e pós-gravação, a foto e a miniatura.
 6. `notifier` grava a notificação em uma fila no PostgreSQL e entrega por Telegram e WhatsApp.
 7. `integrations` publica no MQTT e o Home Assistant atualiza as entidades.
@@ -208,6 +208,22 @@ O `engine` não vê imagem. Ele recebe posições e aplica regras geométricas e
 
 Passagens repetidas usam as cores da roupa (28 números por pessoa, sem rosto), comparadas com quem passou pela mesma câmera nos últimos minutos. O painel diz que pode não ser a mesma pessoa.
 
+**De uma câmera para outra** (`behavior/journey.py`) ninguém é comparado, nem por rosto nem por roupa. O caminho é seguido por exclusão: alguém some de uma câmera, aparece alguém em outra, e ninguém mais foi visto no último minuto. Com mais gente no local não há como saber, e nada é ligado. Quem percorre 3 câmeras em até 10 minutos e volta a uma delas gera um acontecimento.
+
+### 6.13 Como a nota de risco é calculada
+Um incidente é **o que acontece em um lugar, em um período, sobre um assunto**: pessoas, fogo e gás, ou água.
+
+1. **Onde um acontecimento entra.** Primeiro, no incidente da mesma pessoa. Sem ele, no da mesma câmera, do mesmo sensor ou, quando é fogo, água ou um lugar onde ninguém deveria estar, no do mesmo ambiente. Passados 5 minutos sem nada novo, o próximo é outro incidente. Um de pessoas dura no máximo uma hora, para um lugar movimentado não virar um incidente só.
+2. **A nota é refeita do zero a cada novidade**, a partir do que está no banco. Não existe um total que vai crescendo. Por isso, reler os últimos segundos depois de uma queda dá a mesma nota, e nada soma duas vezes.
+3. **Cada tipo conta uma vez.** Regras que medem o mesmo fato por caminhos diferentes, como *parada longa* e *permanência na zona*, formam um grupo, e dele só a mais pesada conta. Um cruzamento visto só de relance vale metade.
+4. **Pessoas diferentes não somam.** Dez clientes parados não são uma pessoa dez vezes mais suspeita. Vale a conta da pessoa de maior nota. Onde ninguém deveria estar, todos entram na mesma conta.
+5. **O nível escolhido pela pessoa é o piso.** A linha "completa o mínimo do nível" mostra quantos pontos vieram disso. Fogo, fumaça e água vistos pela câmera não têm nível escolhido, e vale o peso.
+6. **Um método experimental não torna nada crítico sozinho.** Sem outro motivo de pelo menos 50 pontos, a nota para em 74.
+7. **As linhas somam exatamente a nota.** Os limites de 0 e 100 também são linhas.
+8. **Só uma pessoa conclui.** *Aconteceu de verdade*, *era algo normal* e *o sistema se enganou* são respostas de alguém, guardadas com nome e hora. Nada é concluído sozinho.
+
+O prazo de guarda acompanha a conclusão. Crítico ou confirmado: incidente, acontecimentos e vídeos ficam por 365 dias. Descartado: voltam ao prazo comum, a não ser que o vídeo também sirva a outro incidente guardado.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |
@@ -215,7 +231,7 @@ Passagens repetidas usam as cores da roupa (28 números por pessoa, sem rosto), 
 | Acesso | `users`, `sessions`, `audit_logs` |
 | Configuração | `settings`, `environments`, `devices`, `cameras`, `zones`, `privacy_masks` |
 | Percepção | `tracks` (quem passou, com trajeto), `track_hours` (contagem por hora, sem imagens) |
-| Decisão | `behavior_events`, `zone_visits` (quem esteve em cada zona), `incidents`, `risk_history`, `risk_rules` |
+| Decisão | `behavior_events`, `zone_visits` (quem esteve em cada zona), `incidents` (com a explicação e a conferência), `risk_history` (cada mudança da nota). Os pesos ficam em `settings` e o ajuste da câmera em `cameras` |
 | Evidência | `recordings`, `recording_locks`, `clips`, `storage_purges` |
 | Comunicação | `notification_rules`, `notifications`, `integrations` |
 | Operação | `system_logs`, `camera_status_history` |
@@ -272,7 +288,7 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 - As fotos e os trajetos de quem passou vencem em 30 dias, ou no prazo escolhido. A contagem por hora não tem imagem nem trajeto e fica por cerca de 2 anos.
 - Não há reconhecimento facial.
 - As cores da roupa, usadas para notar passagens repetidas, ficam só na memória e no Redis, por no máximo duas horas. Não vão para o banco, para o painel nem para os registros.
-- Os acontecimentos vencem em 180 dias, ou no prazo escolhido. O registro de quem esteve em cada zona vence junto com as passagens.
+- Os acontecimentos vencem em 180 dias, ou no prazo escolhido. Os de um incidente crítico ou confirmado ficam por 365 dias, também ajustáveis. O registro de quem esteve em cada zona vence junto com as passagens.
 - Retenção configurável por câmera, com exclusão automática.
 - Máscara de áreas privadas, controle de acesso por perfil e registro de quem viu ou exportou gravações.
 - A detecção visual de fogo, fumaça e água **não substitui** detectores certificados.
