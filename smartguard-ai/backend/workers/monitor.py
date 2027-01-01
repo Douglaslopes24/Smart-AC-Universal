@@ -30,6 +30,7 @@ LABELS = {
     "cameras": "Vigia das câmeras",
     "recorder": "Gravador",
     "vision": "Análise de imagens",
+    "engine": "Análise de comportamento",
     "discovery": "Busca na rede",
     "mqtt": "MQTT",
 }

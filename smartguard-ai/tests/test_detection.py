@@ -31,6 +31,7 @@ from backend.detection.visits import Scene
 from backend.detection.watch import Watch
 from backend.detection.worker import workers_for
 from backend.detection.yolo import Detection, YoloDetector, analysis_shape, suppress
+from backend.zones.ignored import Area, Ignored
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Precisa do FFmpeg")
 CAMERA = uuid.UUID(int=7)
@@ -581,8 +582,8 @@ async def watching():
 
     item = Watch(PLAN, "Entrada", SHAPE, Direct(), detect, scenes.append)  # type: ignore[arg-type]
 
-    def show(at: float, *places: float, motion: str = "new", kind: str = "person"):
-        now["found"] = [Detection(kind, 0.9, (x, 60, 24, 60)) for x in places]
+    def show(at: float, *places: float, motion: str = "new", kind: str = "person", height: float = 60):
+        now["found"] = [Detection(kind, 0.9, (x, 60, 24, height)) for x in places]
         item._motion.look = lambda *_: motion  # type: ignore[method-assign]
         colour = np.full(SHAPE.width * SHAPE.height // 2, 128, np.uint8)
         item._receive(Frame(np.concatenate([now["image"].ravel(), colour]), at))
@@ -604,6 +605,53 @@ async def test_the_model_rests_while_nothing_happens(watching):
         show(1000 + i / 5, motion="usual")
     assert 16 <= now["calls"] <= 18
     assert scenes == []
+
+
+async def test_ignored_areas_hide_who_steps_on_them(watching):
+    """Metade direita ignorada para pessoas. Muda com a análise andando, sem recomeçar nada."""
+    item, show, scenes, _ = watching
+    right = ((0.5, 0.0), (1.0, 0.0), (1.0, 1.0), (0.5, 1.0))
+    item.ignored = Ignored((Area(right, frozenset({"person"})),))
+    for i in range(5):
+        show(1000 + i / 5, 250)
+    assert not any(scene.tracks or scene.rows for scene in scenes)
+    for i in range(5, 10):
+        show(1000 + i / 5, 250, kind="car")
+    assert [track["kind"] for track in scenes[-1].tracks] == ["car"]
+    item._finish()
+    # Da rua para o quintal: a pessoa só existe a partir do portão.
+    for i in range(50):
+        show(1010 + i / 5, 260 - 5 * i)
+    (person,) = scenes[-1].tracks
+    begin = next(row for scene in scenes for row in scene.rows if str(row.id) == person["id"])
+    assert all(x + width / 2 < 0.5 for _, x, _, width, _ in begin.path)
+    assert begin.started_at >= 1010 + (260 + 12 - 160) / 5 / 5
+    # A zona passa a cobrir tudo: quem estava em cena some, e a passagem termina.
+    item.ignored = Ignored((Area(((0, 0), (1, 0), (1, 1), (0, 1)), frozenset({"person"})),))
+    for i in range(50, 65):
+        show(1010 + i / 5, 10)
+    assert scenes[-1].tracks == []
+    assert scenes[-1].ended == [person["id"]]
+
+
+async def test_hiding_the_legs_does_not_put_anyone_on_the_ignored_street(watching):
+    """No quintal, atrás de um carro, só metade do corpo aparece, e a caixa termina em cima da rua."""
+    item, show, scenes, _ = watching
+    street = ((0.0, 0.0), (1.0, 0.0), (1.0, 0.55), (0.0, 0.55))
+    item.ignored = Ignored((Area(street, frozenset({"person"})),))
+    for i in range(20):
+        show(1000 + i / 5, 100 + 2 * i)
+    for i in range(20, 60):
+        show(1000 + i / 5, 100 + 2 * i, height=32)
+    (person,) = scenes[-1].tracks
+    assert (person["n"], person["seen"]) == (1, True)
+    assert person["foot"] == pytest.approx(120 / 180, abs=0.02)
+    assert not any(scene.ended for scene in scenes)
+    # Quem está mesmo na rua continua de fora.
+    item._finish()
+    for i in range(10):
+        show(1020 + i / 5, 100 + 2 * i, height=32)
+    assert scenes[-1].tracks == []
 
 
 async def test_people_standing_still_are_checked_every_second(watching):

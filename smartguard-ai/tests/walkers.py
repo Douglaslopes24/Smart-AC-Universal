@@ -85,6 +85,9 @@ class Walker:
     kind: str = "person"
     # Momentos em que ninguém o vê, como ao passar atrás de um carro: (começo, fim).
     hidden: Sequence[tuple[float, float]] = ()
+    # Momentos com as pernas atrás de algo, e agachado: (começo, fim, parte do corpo que deixa de aparecer).
+    legless: Sequence[tuple[float, float, float]] = ()
+    crouched: Sequence[tuple[float, float, float]] = ()
     tall: float = 1.7
     # Roupa de ``CLOTHES``. Vazio: nunca aparece bem o bastante para se ver a cor.
     wears: str | None = None
@@ -97,6 +100,17 @@ class Walker:
                 part = (moment - start) / (end - start) if end > start else 1.0
                 return a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part
         return self.path[-1][1]
+
+    def seen(self, box: tuple[float, float, float, float], moment: float) -> tuple[float, float, float, float]:
+        """A parte da caixa que aparece neste momento."""
+        x, y, width, height = box
+        for start, end, part in self.legless:
+            if start <= moment < end:
+                return x, y, width, height * (1 - part)
+        for start, end, part in self.crouched:
+            if start <= moment < end:
+                return x, y + height * part, width, height * (1 - part)
+        return box
 
 
 def walk(*stops: Place | float, speed: float = 1.3, start: float = 0.0, **options: Any) -> Walker:
@@ -124,6 +138,13 @@ def area(kind: str, *corners: Place, camera: Camera = YARD, name: str = "", **op
 def square(kind: str, side: float, far: float, size: float = 4, **options: Any) -> ZonePlan:
     left, right, near, back = side - size / 2, side + size / 2, far - size / 2, far + size / 2
     return area(kind, (left, near), (right, near), (right, back), (left, back), **options)
+
+
+def _cut(box: Iterable[float]) -> list[float]:
+    """Como a detecção entrega: a caixa termina onde a imagem termina, mesmo que a pessoa continue."""
+    x, y, width, height = box
+    left, top, right, bottom = max(0.0, x), max(0.0, y), min(1.0, x + width), min(1.0, y + height)
+    return [left, top, max(0.0, right - left), max(0.0, bottom - top)]
 
 
 @dataclass
@@ -168,6 +189,8 @@ class Stage:
         self.scene = CameraScene(self.plan, self.clock)
         self.ground = taught(camera, 5, 20) if learned else Ground()
         self.log = Log()
+        # Tudo o que o motor ouviu, como o serviço de análise escreveria: (posições, roupas).
+        self.messages: list[tuple[dict[str, Any], dict[str, str]]] = []
         self.now = 0.0
         self.number = 0
         self._noise = random.Random(7)
@@ -179,11 +202,11 @@ class Stage:
         end = seconds if seconds is not None else max(walker.path[-1][0] for walker in walkers) + tail
         for step in range(round(end * fps)):
             moment = step / fps
-            self.hear(start + moment, [(i, walker, walker.at(moment)) for i, walker in enumerate(walkers)])
+            self.hear(start + moment, [(i, walker, walker.at(moment)) for i, walker in enumerate(walkers)], moment)
         self.now = start + end
         return self.log
 
-    def hear(self, moment: float, seen: Iterable[tuple[int, Walker, Place | None]]) -> None:
+    def hear(self, moment: float, seen: Iterable[tuple[int, Walker, Place | None]], step: float) -> None:
         at, tracks, looks = START + moment, [], {}
         for index, walker, place in seen:
             known = self._trails.get(index)
@@ -194,10 +217,11 @@ class Stage:
                 elif known is not None:
                     tracks.append(self._public(known, walker, known[4], seen=False))
                 continue
-            box = [value * self._noise.gauss(1, 0.006) for value in self.camera.see(*place, walker.tall)]
+            body = walker.seen(self.camera.see(*place, walker.tall), step)
+            box = _cut(value * self._noise.gauss(1, 0.006) for value in body)
             if known is None:
                 self.number += 1
-                trail = Trail(16 / 9, KINDS[walker.kind].height, self.ground)
+                trail = Trail(16 / 9, KINDS[walker.kind].height, self.ground, person=walker.kind == "person")
                 known = (str(uuid7()), self.number, trail, at, box)
             track_id, number, trail, _, _ = known
             trail.add(at, (box[0], box[1], box[2], box[3]))
@@ -209,13 +233,15 @@ class Stage:
             "camera": self.plan.id, "at": round(at * 1000), "tracks": tracks, "ended": [], "aspect": 1.778,
             "plane": self.ground.plane.dump(),
         }  # fmt: skip
+        self.messages.append((message, looks))
         self.log.add(self.scene.hear(message, looks))
 
     def _public(self, known: tuple[str, int, Trail, float, list[float]], walker: Walker, box: list[float],
                 *, seen: bool) -> dict[str, Any]:  # fmt: skip
         track_id, number, trail, at, _ = known
+        feet = {} if trail.foot is None else {"foot": round(trail.foot, 4)}
         return {
             "id": track_id, "n": number, "kind": walker.kind, "score": 0.9, "box": [round(v, 4) for v in box],
             "seen": seen, "since": round((at - trail.seconds) * 1000), "speed": round(trail.speed, 1),
-            "still": round(trail.still, 1),
+            "still": round(trail.still, 1), **feet,
         }  # fmt: skip

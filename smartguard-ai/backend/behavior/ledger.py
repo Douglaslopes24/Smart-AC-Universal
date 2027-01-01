@@ -105,9 +105,17 @@ class Ledger:
         for key, entry in [*self.entries.items()]:
             if entry.active and key not in present and at - entry.seen > _GRACE:
                 changes.append(self._close(key, entry))
-            elif not entry.active and at - entry.seen > _FORGET:
-                del self.entries[key]
         return changes
+
+    def forget(self, at: float) -> bool:
+        """Apaga o que terminou há muito tempo. Só para o livro da câmera: o de uma pessoa acaba com ela.
+
+        Enquanto a pessoa está em cena, é preciso lembrar quantas vezes cada coisa já aconteceu.
+        """
+        old = [key for key, entry in self.entries.items() if not entry.active and at - entry.seen > _FORGET]
+        for key in old:
+            del self.entries[key]
+        return bool(old)
 
     def finish(self) -> list[Change]:
         """Saiu de cena: nada mais está acontecendo."""

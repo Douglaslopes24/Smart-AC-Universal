@@ -15,6 +15,7 @@ from backend.tracking import look
 from backend.tracking.ground import Ground
 from backend.tracking.plane import Plane
 from backend.tracking.trail import Trail
+from backend.zones.geometry import Point, foot
 
 # Um objeto que continua em cena é salvo de tempos em tempos, para uma queda de energia não apagar a passagem dele.
 _SAVE_SECONDS = 15
@@ -154,7 +155,10 @@ class Visits:
         """Registra o que mudou e avisa quem acompanha."""
         before = any(visit.convincing for visit in self._visits.values())
         for track in step.started:
-            trail = Trail(self.aspect, KINDS[track.kind].height, self.ground, sparse=self.engine != "native")
+            trail = Trail(
+                self.aspect, KINDS[track.kind].height, self.ground, sparse=self.engine != "native",
+                person=track.group == "person",
+            )  # fmt: skip
             self._visits[track.id] = _Visit(track, trail)
             for earlier, box in track.early[:-1]:
                 trail.add(earlier, self._normal(box))
@@ -203,6 +207,22 @@ class Visits:
         for at, box in places if visit else ():
             visit.trail.add(at, self._normal(box))
 
+    def foot_of(self, box: Box, track_id: UUID | None = None) -> Point:
+        """Onde pisa quem está nesta caixa, de 0 a 1, mesmo que as pernas tenham sumido atrás de algo.
+
+        Sem ``track_id``, procura entre quem está em cena alguém com a cabeça no mesmo lugar.
+        """
+        mine = self._normal(box)
+        x, y, width, _ = mine
+        for visit in self._visits.values():
+            left, top, across, tall = self._normal(visit.track.box)
+            near = abs(y - top) < 0.25 * tall and abs(x + width / 2 - left - across / 2) < 0.5 * max(width, across)
+            if visit.track.id == track_id or (track_id is None and near):
+                hidden = visit.trail.stand(mine)
+                if hidden is not None:
+                    return foot((x, y, width, hidden - y))
+        return foot(mine)
+
     def set_photo(self, track_id: UUID, jpeg: bytes) -> None:
         """Foto feita por outro motor. Vai para o histórico na próxima notícia do objeto."""
         if visit := self._visits.get(track_id):
@@ -217,11 +237,14 @@ class Visits:
 
     def _public(self, track: Seen) -> dict[str, Any]:
         trail = self._visits[track.id].trail
-        return {
+        public = {
             "id": str(track.id), "n": track.number, "kind": track.kind, "score": round(track.score, 2),
             "box": [round(value, 4) for value in self._normal(track.box)], "seen": track.visible,
             "since": round(track.first_at * 1000), "speed": round(trail.speed, 1), "still": round(trail.still, 1),
         }  # fmt: skip
+        if trail.foot is not None:
+            public["foot"] = round(trail.foot, 4)
+        return public
 
     def _learn_ground(self, visit: _Visit, at: float) -> None:
         """Uma medida por segundo de quem está andando e aparece por inteiro. Gente parada pesaria demais."""

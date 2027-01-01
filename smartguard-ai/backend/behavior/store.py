@@ -1,0 +1,288 @@
+"""Guarda no banco o que o motor percebeu e encomenda o vídeo de cada acontecimento.
+
+Cada registro tem um identificador calculado a partir do que ele é. Se o serviço cai e processa de novo os últimos
+segundos, grava por cima do que já existe, em vez de criar outro.
+"""
+
+import logging
+import uuid
+from collections import OrderedDict
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import ColumnElement, delete, literal_column, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.behavior.catalog import BEHAVIORS
+from backend.behavior.ledger import Change, News, Occurrence
+from backend.behavior.policy import HourProfile
+from backend.behavior.scene import Visit
+from backend.behavior.text import title
+from backend.core.clock import utcnow
+from backend.core.ids import named_uuid7
+from backend.database.models import BehaviorEvent, Camera, Clip, Zone, ZoneVisit
+from backend.database.session import Database
+from backend.recorder import clips, policy
+from backend.risk_engine.levels import Level, at_least
+
+logger = logging.getLogger(__name__)
+
+_BATCH = 200
+_DELETE_BATCH = 2000
+# Com o banco fora do ar, os registros esperam na memória até este limite. Depois os mais antigos são perdidos.
+_MAX_PENDING = 20_000
+# Um vídeo já encomendado serve para outro acontecimento se continua por pelo menos isto depois dele.
+_CLIP_MARGIN = timedelta(seconds=5)
+_PROFILE_DAYS = 60
+# O que muda em um acontecimento depois de criado.
+_CHANGING = ("stage", "level", "notify", "ended_at", "active", "confirmed_at", "details")
+
+# Um dia só conta como observado se alguma câmera viu alguma coisa: com o computador desligado, ninguém foi visto.
+_PROFILES = text("""
+    WITH hours AS (
+        SELECT camera_id, kind, timezone(:timezone, hour) AS at FROM track_hours
+        WHERE hour >= now() - make_interval(days => :days)
+    ), seen AS (
+        SELECT camera_id, kind, date_trunc('day', at) AS day, extract(hour FROM at)::int AS hour FROM hours
+        WHERE at < date_trunc('day', timezone(:timezone, now()))
+    ), observed AS (
+        SELECT f.camera_id, count(DISTINCT s.day) AS days
+        FROM (SELECT camera_id, min(day) AS day FROM seen GROUP BY 1) AS f JOIN seen s ON s.day >= f.day
+        GROUP BY 1
+    )
+    SELECT o.camera_id, o.days, s.hour, count(DISTINCT s.day) FILTER (WHERE s.kind = 'person') AS busy
+    FROM observed o JOIN seen s USING (camera_id) GROUP BY 1, 2, 3
+""")
+
+
+def _when(seconds: float) -> datetime:
+    return datetime.fromtimestamp(seconds, tz=UTC)
+
+
+@dataclass(frozen=True, slots=True)
+class EventRow:
+    id: uuid.UUID
+    camera_id: uuid.UUID
+    news: News
+    occurrence: Occurrence
+
+
+@dataclass(frozen=True, slots=True)
+class VisitRow:
+    id: uuid.UUID
+    camera_id: uuid.UUID
+    visit: Visit
+
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    """O que mudou no banco e interessa a quem está olhando."""
+
+    event: BehaviorEvent
+    news: News
+    # Vídeo que acabou de ser encomendado.
+    clip: uuid.UUID | None = None
+
+
+def event_row(camera_id: uuid.UUID, change: Change) -> EventRow:
+    """O começo da passagem é o que há de mais estável: não depende de onde a leitura recomeçou."""
+    entry = change.occurrence
+    event_id = named_uuid7(entry.who.since, "event", change.key, entry.who.track, entry.number)
+    # A cópia congela os números. O motor continua mudando o original.
+    return EventRow(event_id, camera_id, change.news, replace(entry))
+
+
+def visit_row(camera_id: uuid.UUID, visit: Visit) -> VisitRow:
+    visit_id = named_uuid7(visit.entered, "visit", visit.zone_id, visit.track, visit.side or "")
+    return VisitRow(visit_id, camera_id, visit)
+
+
+def _merged(older: EventRow, newer: EventRow) -> EventRow:
+    """Os números são os mais novos. A notícia é a mais importante das duas."""
+    return replace(newer, news=older.news) if older.news in ("new", "stage") else newer
+
+
+@dataclass(slots=True)
+class EventStore:
+    db: Database
+    clip_level: Level = "attention"
+    events: OrderedDict[uuid.UUID, EventRow] = field(default_factory=OrderedDict)
+    visits: OrderedDict[uuid.UUID, VisitRow] = field(default_factory=OrderedDict)
+    _warned: bool = False
+
+    def put(self, camera_id: uuid.UUID, item: Change | Visit) -> None:
+        """Só a versão mais nova de cada registro interessa."""
+        if isinstance(item, Visit):
+            visit = visit_row(camera_id, item)
+            self.visits[visit.id] = visit
+        else:
+            event = event_row(camera_id, item)
+            older = self.events.get(event.id)
+            self.events[event.id] = _merged(older, event) if older else event
+        if len(self.events) + len(self.visits) > _MAX_PENDING:
+            (self.visits or self.events).popitem(last=False)
+            if not self._warned:
+                self._warned = True
+                logger.error("O banco está fora do ar há muito tempo e parte do histórico está sendo perdida")
+
+    async def save(self) -> AsyncIterator[Saved]:
+        """Grava o que está esperando. Se falhar, nada se perde: a próxima chamada tenta de novo."""
+        while self.events or self.visits:
+            events = [self.events.popitem(last=False)[1] for _ in range(min(_BATCH, len(self.events)))]
+            visits = [self.visits.popitem(last=False)[1] for _ in range(min(_BATCH, len(self.visits)))]
+            try:
+                async with self.db.session() as session:
+                    saved = await self._save(session, events, visits)
+            except BaseException:
+                self._give_back(events, visits)
+                raise
+            for item in saved:
+                yield item
+        self._warned = False
+
+    def _give_back(self, events: list[EventRow], visits: list[VisitRow]) -> None:
+        """Devolve à fila o que não foi salvo, sem passar por cima de uma versão mais nova que tenha chegado."""
+        for event in reversed(events):
+            newer = self.events.get(event.id)
+            self.events[event.id] = _merged(event, newer) if newer else event
+            self.events.move_to_end(event.id, last=False)
+        for visit in reversed(visits):
+            self.visits.setdefault(visit.id, visit)
+            self.visits.move_to_end(visit.id, last=False)
+
+    async def _save(self, session: AsyncSession, events: list[EventRow], visits: list[VisitRow]) -> list[Saved]:
+        # Uma câmera ou zona apagada neste intervalo não pode derrubar o lote das outras.
+        wanted = {row.camera_id for row in (*events, *visits)}
+        found = select(Camera).where(Camera.id.in_(wanted)).with_for_update(key_share=True, of=Camera)
+        cameras = {camera.id: camera for camera in await session.scalars(found)}
+        named = {uuid.UUID(row.visit.zone_id) for row in visits}
+        named |= {uuid.UUID(row.occurrence.zone_id) for row in events if row.occurrence.zone_id}
+        zones = {*await session.scalars(select(Zone.id).where(Zone.id.in_(named)).with_for_update(key_share=True))}
+        known = [row for row in visits if row.camera_id in cameras and uuid.UUID(row.visit.zone_id) in zones]
+        if known:
+            await _keep_visits(session, known)
+        orphans = [row.id for row in events if row.camera_id not in cameras]
+        if orphans:
+            gone = update(BehaviorEvent).where(BehaviorEvent.id.in_(orphans)).values(active=False)
+            await session.execute(gone)
+        saved = []
+        defaults = await policy.load_defaults(session) if events else None
+        for row in events:
+            camera = cameras.get(row.camera_id)
+            if camera is None or defaults is None:
+                continue
+            event, created = await _keep_event(session, row, camera, zones)
+            clip, grew = None, created or row.news == "stage"
+            if grew and event.clip_id is None and at_least(event.level, self.clip_level):  # type: ignore[arg-type]
+                clip = await _evidence(session, event, camera, policy.effective(camera, defaults))
+            # Processado de novo depois de uma queda, o que era novo já foi anunciado.
+            news: News = "new" if created else "stage" if row.news == "new" else row.news
+            if news in ("new", "stage", "end"):
+                saved.append(Saved(event, news, clip))
+        return saved
+
+    async def recover(self) -> None:
+        """Ao ligar: nada está em andamento até que o motor diga o contrário."""
+        async with self.db.session() as session:
+            await session.execute(update(ZoneVisit).where(ZoneVisit.active).values(active=False))
+            await session.execute(update(BehaviorEvent).where(BehaviorEvent.active).values(active=False))
+
+    async def expire(self, event_days: int, visit_days: int) -> int:
+        now, removed = utcnow(), 0
+        rules: tuple[tuple[Any, ColumnElement[bool]], ...] = (
+            (ZoneVisit, ZoneVisit.left_at < now - timedelta(days=visit_days)),
+            (BehaviorEvent, BehaviorEvent.ended_at < now - timedelta(days=event_days)),
+        )
+        for model, old in rules:
+            while True:
+                batch = select(model.id).where(old).limit(_DELETE_BATCH)
+                async with self.db.session() as session:
+                    result = await session.execute(delete(model).where(model.id.in_(batch)))
+                removed += result.rowcount  # type: ignore[attr-defined]
+                if result.rowcount < _DELETE_BATCH:  # type: ignore[attr-defined]
+                    break
+        return removed
+
+
+async def _keep_visits(session: AsyncSession, rows: list[VisitRow]) -> None:
+    statement = insert(ZoneVisit).values(
+        [
+            {
+                "id": row.id, "zone_id": uuid.UUID(row.visit.zone_id), "camera_id": row.camera_id,
+                "track_id": uuid.UUID(row.visit.track), "kind": row.visit.kind,
+                "entered_at": _when(row.visit.entered), "left_at": _when(max(row.visit.left, row.visit.entered)),
+                "active": row.visit.active, "side": row.visit.side,
+            }
+            for row in rows
+        ]
+    )  # fmt: skip
+    changed = {"left_at": statement.excluded.left_at, "active": statement.excluded.active}
+    await session.execute(statement.on_conflict_do_update(index_elements=[ZoneVisit.id], set_=changed))
+
+
+async def _keep_event(
+    session: AsyncSession, row: EventRow, camera: Camera, zones: set[uuid.UUID]
+) -> tuple[BehaviorEvent, bool]:
+    """Devolve o registro e se ele acabou de nascer."""
+    entry = row.occurrence
+    zone_id = uuid.UUID(entry.zone_id) if entry.zone_id else None
+    statement = insert(BehaviorEvent).values(
+        id=row.id, camera_id=camera.id, camera_name=camera.name, is_simulation=camera.is_simulation,
+        zone_id=zone_id if zone_id in zones else None, zone_name=entry.zone_name, zone_kind=entry.zone_kind,
+        rule=entry.rule, stage=entry.stage, level=entry.level, experimental=BEHAVIORS[entry.rule].experimental,
+        notify=entry.notify, kind=entry.who.kind, track_id=uuid.UUID(entry.who.track),
+        started_at=_when(entry.started), occurred_at=_when(entry.occurred),
+        ended_at=_when(max(entry.seen, entry.started)), active=entry.active,
+        confirmed_at=_when(entry.confirmed) if entry.confirmed else None, box=entry.who.box, details=entry.details,
+    )  # fmt: skip
+    changed = {name: statement.excluded[name] for name in _CHANGING}
+    # ``xmax`` é zero em uma linha que acabou de ser criada.
+    result = await session.execute(
+        statement.on_conflict_do_update(index_elements=[BehaviorEvent.id], set_=changed).returning(
+            BehaviorEvent, literal_column("xmax = 0")
+        ),
+        execution_options={"populate_existing": True},
+    )
+    event, created = result.one()
+    return event, created
+
+
+async def _evidence(
+    session: AsyncSession, event: BehaviorEvent, camera: Camera, rules: policy.Policy
+) -> uuid.UUID | None:
+    """Liga o acontecimento a um vídeo. Devolve o identificador quando foi preciso encomendar outro."""
+    if rules.mode == "off":
+        return None
+    recent = await session.scalar(
+        select(Clip.id)
+        .where(
+            Clip.camera_id == camera.id, Clip.kind == "event", Clip.status != "failed",
+            Clip.started_at <= event.occurred_at, Clip.ended_at >= event.occurred_at + _CLIP_MARGIN,
+        )
+        .order_by(Clip.ended_at.desc()).limit(1)
+    )  # fmt: skip
+    if recent is not None:
+        event.clip_id = recent
+        return None
+    clip = clips.request(
+        session, camera, kind="event", occurred_at=event.occurred_at,
+        started_at=event.occurred_at - rules.pre, ended_at=event.occurred_at + rules.post,
+        title=title(event.rule, event.zone_name)[:160], expires_at=utcnow() + rules.keep_clips,
+        details={"rule": event.rule, "event": str(event.id), "level": event.level},
+    )  # fmt: skip
+    await session.flush()
+    event.clip_id = clip.id
+    return clip.id
+
+
+async def hour_profiles(session: AsyncSession, timezone: str) -> dict[str, HourProfile]:
+    """Por câmera: dias observados e em quantos deles houve gente em cada hora do relógio do local."""
+    found: dict[str, tuple[int, list[int]]] = {}
+    for camera_id, days, hour, busy in await session.execute(
+        _PROFILES, {"timezone": timezone, "days": _PROFILE_DAYS}
+    ):
+        found.setdefault(str(camera_id), (days, [0] * 24))[1][hour] = busy
+    return {camera: HourProfile(days, tuple(hours)) for camera, (days, hours) in found.items()}

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field, TypeAdapter, field_validator
+from pydantic import Field, field_validator
 
 from backend.cameras import options
 from backend.cameras.options import CameraOptions, camera_options
@@ -13,7 +13,7 @@ from backend.risk_engine.levels import Level
 from backend.system.settings import Section, section
 from backend.zones.catalog import Kind, Sensitivity, Side
 from backend.zones.geometry import Point
-from backend.zones.schedule import Schedule, Schedules
+from backend.zones.schedule import Schedule, Schedules, stored
 
 # Comportamentos que podem ser desligados em uma câmera. Os outros só existem em zonas desenhadas para eles.
 CAMERA_RULES = ("standing", "pacing", "repeated", "roaming", "unusual")
@@ -122,9 +122,6 @@ class CameraPlan:
     notify: bool = True
 
 
-_schedules: TypeAdapter[tuple[Schedule, ...]] = TypeAdapter(tuple[Schedule, ...])
-
-
 def zone_plan(zone: Zone) -> ZonePlan:
     values: dict[str, Any] = {
         name: getattr(zone, name)
@@ -132,7 +129,7 @@ def zone_plan(zone: Zone) -> ZonePlan:
     }
     return ZonePlan(
         id=str(zone.id), points=tuple((float(x), float(y)) for x, y in zone.points), groups=frozenset(zone.objects),
-        schedules=_schedules.validate_python(zone.schedules), version=zone.updated_at.isoformat(), **values,
+        schedules=stored(zone.schedules), version=zone.updated_at.isoformat(), **values,
     )  # fmt: skip
 
 

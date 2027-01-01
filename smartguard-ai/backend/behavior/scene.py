@@ -130,6 +130,15 @@ class CameraScene:
         self.memory.subjects.clear()
         yield from self.memory.ledger.finish()
 
+    def underway(self) -> Iterator[Change | Visit]:
+        """O que está acontecendo agora, para quem acabou de voltar saber o que continua."""
+        for subject in self.memory.subjects.values():
+            yield from self._visits(subject, active=True)
+        for ledger in (self.memory.ledger, *(subject.ledger for subject in self.memory.subjects.values())):
+            for key, entry in ledger.entries.items():
+                if entry.active:
+                    yield Change(key, "update", entry)
+
     # ------------------------------------------------------------ quem está em cena
 
     def _now(self, at: float) -> tuple[tuple[ZonePlan, ...], bool]:
@@ -194,7 +203,7 @@ class CameraScene:
     ) -> Iterator[Visit]:  # fmt: skip
         before = subject.spot
         if not new:
-            before = subject.move(track["box"], track["speed"], at, measure)
+            before = subject.move(track, at, measure)
         active = set()
         for zone in zones:
             active.add(zone.id)
@@ -202,14 +211,14 @@ class CameraScene:
                 crossing = subject.cross(zone, before, measure)
                 if crossing:
                     yield Visit(
-                        zone.id, subject.id, subject.kind, subject.since, crossing.at, crossing.at, False,
+                        zone.id, subject.track, subject.kind, subject.since, crossing.at, crossing.at, False,
                         crossing.side,
                     )  # fmt: skip
             elif subject.enter(zone, measure):
                 yield self._visit(subject, zone.id, subject.zones[zone.id], active=True)
         for zone_id, presence in [*subject.zones.items()]:
             started = presence.entered
-            passage = subject.passage(zone_id, measure) if started is not None else None
+            passage, track = subject.passage(zone_id, measure) if started is not None else None, presence.track
             if zone_id not in active:
                 # Saiu do horário, foi editada ou apagada.
                 del subject.zones[zone_id]
@@ -218,7 +227,7 @@ class CameraScene:
                 left = subject.gone_from(zone_id, at)
             if passage is not None and left is not None:
                 self._remember(subject, zone_id, passage)
-                yield Visit(zone_id, subject.id, subject.kind, subject.since, passage.entered, left, False)
+                yield Visit(zone_id, track, subject.kind, subject.since, passage.entered, left, False)
 
     def _visits(self, subject: Subject, *, active: bool) -> Iterator[Visit]:
         for zone_id, presence in subject.zones.items():
@@ -228,7 +237,7 @@ class CameraScene:
     def _visit(self, subject: Subject, zone_id: str, presence: Presence, *, active: bool) -> Visit:
         assert presence.entered is not None
         return Visit(
-            zone_id, subject.id, subject.kind, subject.since, presence.entered, presence.seen, active
+            zone_id, presence.track, subject.kind, subject.since, presence.entered, presence.seen, active
         )  # fmt: skip
 
     def _leave(self, subject: Subject) -> Iterator[Change | Visit]:
@@ -253,16 +262,26 @@ class CameraScene:
         ]  # fmt: skip
         self.memory.passages[zone_id] = sorted([*known, passage], key=lambda item: item.entered)[-_MAX_PASSAGES:]
 
-    def forget(self, at: float) -> None:
-        """Nada que lembre a roupa de alguém fica além do tempo configurado, nem com a câmera vazia."""
-        self.memory.lost = [item for item in self.memory.lost if at - item.seen <= _KEEP_STILL]
+    def forget(self, at: float) -> bool:
+        """Nada que lembre a roupa de alguém fica além do tempo configurado, nem com a câmera vazia.
+
+        Verdadeiro quando havia o que esquecer.
+        """
+        memory = self.memory
+        lost = [item for item in memory.lost if at - item.seen <= _KEEP_STILL]
+        changed = len(lost) < len(memory.lost)
+        memory.lost = lost
         oldest = at - self.plan.repeated_seconds
-        for zone_id, known in [*self.memory.passages.items()]:
-            if known[0].left < oldest:
-                known = [item for item in known if item.left >= oldest]
-                self.memory.passages[zone_id] = known
-            if not known:
-                del self.memory.passages[zone_id]
+        for zone_id, known in [*memory.passages.items()]:
+            recent = [item for item in known if item.left >= oldest]
+            if len(recent) == len(known):
+                continue
+            changed = True
+            if recent:
+                memory.passages[zone_id] = recent
+            else:
+                del memory.passages[zone_id]
+        return memory.ledger.forget(at) or changed
 
     def _compare(self, subject: Subject) -> None:
         """Quem está em cena ao mesmo tempo é gente diferente: mostra quanto as roupas se parecem por aqui."""
@@ -286,7 +305,7 @@ class CameraScene:
         moment = self.clock(view.at)
         rare = self.profile.rare(moment)
         if rare and view.at - subject.since >= _UNUSUAL_SECONDS:
-            details = {"hour": moment.hour, "active": rare[0], "days": rare[1]}
+            details = {"hour": moment.hour, "busy": rare[0], "days": rare[1]}
             yield Finding(
                 "unusual", subject.since, subject.spot.at, details, "suspicion", self.plan.level, self.plan.notify,
                 mark=f"{moment:%Y%m%d%H}", once=True,

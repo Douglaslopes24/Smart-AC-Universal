@@ -15,9 +15,11 @@ import yaml
 from pydantic import SecretStr
 
 from backend.core import mqtt
+from backend.core.ids import named_uuid7
 from backend.detection.catalog import kinds_of
-from backend.detection.frigate import Frigate, FrigateWatch, configuration, frame_size, track_id
+from backend.detection.frigate import Frigate, FrigateWatch, configuration, frame_size
 from backend.detection.policy import WatchPlan
+from backend.zones.ignored import Area, Ignored
 
 CAMERA = UUID("00000000-0000-7000-8000-000000000001")
 PLAN = WatchPlan(
@@ -142,7 +144,7 @@ async def test_messages_of_a_real_frigate_become_passages(engine):
     assert all(not row.active for row in people)
     first = min(people, key=lambda row: row.started_at)
     assert first.started_at == pytest.approx(1798774847.07139)
-    assert first.id == track_id("1798774847.07139-h4hsfg", first.started_at)
+    assert first.id == named_uuid7(first.started_at, "1798774847.07139-h4hsfg")
     assert first.moved > 2
     assert first.top_speed > 0
     assert all(0 <= value <= 1 for point in first.path for value in point[1:])
@@ -179,6 +181,50 @@ async def test_points_between_two_messages_enter_the_path(engine):
     assert row.top_speed == pytest.approx(row.distance / 6, rel=0.2)
     assert scenes[-1].at == 1010
     assert watch.counts == {}
+
+
+async def test_ignored_areas_hide_objects_frigate_still_follows(engine, monkeypatch):
+    scenes: list = []
+    watch = FrigateWatch(PLAN, "Entrada", engine, scenes.append)
+    watch.ignored = Ignored((Area(((0.5, 0.0), (1.0, 0.0), (1.0, 1.0), (0.5, 1.0)), frozenset({"person"})),))
+    # Aparece na parte ignorada, sai dela, volta e vai embora: só existe enquanto está fora.
+    trail = [[(600 - 40 * i) / 640, 0.8] for i in range(16)]
+    for i, x in enumerate([600, 500, 400, 250, 150, 60, 150, 250, 400, 600]):
+        after = {"path_data": [[point, 1000.5 + n * 0.1] for n, point in enumerate(trail)]}
+        tell(engine, "events", news("update" if i else "new", 1001.0 + i, [x - 20, 200, x + 20, 380], **after))
+    tell(engine, "events", news("end", 1012.0, [580, 200, 620, 380], end_time=1012.0))
+    rows = {row.id: row for scene in scenes for row in scene.rows}
+    (row,) = rows.values()
+    assert (row.started_at, row.active) == (1004.0, False)
+    assert row.ended_at == pytest.approx(1009.0, abs=1)
+    assert all(x + width / 2 < 0.5 for _, x, _, width, _ in row.path)
+    assert not watch._hidden
+
+    # Parado, não gera notícia. A zona desenhada sobre ele agora vale na conferência seguinte.
+    watch.ignored = Ignored()
+    monkeypatch.setattr("backend.detection.frigate.time.time", lambda: 1021.0)
+    monkeypatch.setattr(Frigate, "online", True)
+    later = {"id": "1020.0-b", "start_time": 1020.0, "stationary": True}
+    tell(engine, "events", news("new", 1020.0, [80, 200, 120, 380], **later))
+    watch.refresh()
+    assert len(watch._tracks) == 1
+    watch.ignored = Ignored((Area(((0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)), frozenset({"person"})),))
+    watch.refresh()
+    assert not watch._tracks
+    assert scenes[-1].tracks == []
+
+
+async def test_hiding_the_legs_does_not_put_anyone_on_the_ignored_street(engine):
+    scenes: list = []
+    watch = FrigateWatch(PLAN, "Entrada", engine, scenes.append)
+    watch.ignored = Ignored((Area(((0.0, 0.0), (1.0, 0.0), (1.0, 0.7), (0.0, 0.7)), frozenset({"person"})),))
+    for i in range(14):
+        bottom = 380 if i < 8 else 290
+        box = [200 + 10 * i, 200, 240 + 10 * i, bottom]
+        tell(engine, "events", news("update" if i else "new", 1001.0 + i, box))
+    (person,) = scenes[-1].tracks
+    assert person["foot"] == pytest.approx(380 / watch.size[1], abs=0.02)
+    assert not watch._hidden
 
 
 async def test_unwanted_and_strange_messages_are_ignored(engine):

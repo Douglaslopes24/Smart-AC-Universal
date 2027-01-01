@@ -2,9 +2,11 @@
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 from backend.detection.catalog import KINDS
 from backend.tracking.plane import Plane
+from backend.zones.geometry import foot
 
 _UNKNOWN = Plane()
 
@@ -19,9 +21,11 @@ class Spot:
     height: float
 
     @classmethod
-    def of(cls, at: float, box: list[float]) -> "Spot":
-        x, y, width, height = box
-        return cls(at, x + width / 2, y + height, max(height, 1e-3))
+    def of(cls, at: float, track: dict[str, Any]) -> "Spot":
+        """Com as pernas escondidas, ``foot`` diz onde os pés estão. Fora isso, é a base da caixa."""
+        x, top, width, height = track["box"]
+        whole = max(height, track.get("foot", 0.0) - top, 1e-3)
+        return cls(at, *foot((x, top, width, whole)), whole)
 
 
 @dataclass(frozen=True, slots=True)

@@ -21,6 +21,7 @@ from backend.detection.yolo import Detection, Shape
 from backend.tracking import look
 from backend.tracking.bytetrack import ByteTracker
 from backend.tracking.ground import Ground
+from backend.zones.ignored import Ignored
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ class Watch:
         self.pool = pool
         self.detect = detect
         self.decoder = decoder
+        # Pode ser trocado a qualquer momento, sem recomeçar a análise.
+        self.ignored = Ignored()
         # Aberto somente quando a câmera está respondendo.
         self.allowed = asyncio.Event()
         self.state = "waiting"
@@ -198,6 +201,7 @@ class Watch:
         if at < self._followed_at - 1:
             self._leave()  # com o relógio acertado para trás, o tempo em cena não faria sentido
         self._followed_at = at
+        found = [item for item in found if not self.ignored.covers(item.kind, self.visits.foot_of(item.box), at)]
         if image is not None:
             found = dressed(found, image)
         step = self.tracker.update(found, at, (self.shape.width, self.shape.height))

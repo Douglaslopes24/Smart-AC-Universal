@@ -23,6 +23,9 @@ AREAS = tuple(
     square("watch", side, 12, size=3, name=name) for side, name in ((-5, "Lado"), (0, "Frente"), (5, "Fundos"))
 )
 GARAGE = square("access", 0, 12, groups=frozenset({"vehicle"}), name="Garagem")
+DOORSTEP = replace(
+    square("access", 0, 10, name="Porta", max_seconds=30), points=((0.2, 0.7), (0.8, 0.7), (0.8, 1.0), (0.2, 1.0))
+)
 SIDEWALK = square("watch", 0, 12, size=6, name="Calçada")
 NIGHT = (Schedule(start="22:00", end="06:00"),)
 RED, BLUE, GREEN = "vermelho e jeans", "azul e branco", "verde e preto"
@@ -62,6 +65,26 @@ PLAYS = [
     play("pisa na borda por um instante", GARDEN, people=[walk((-7, 9), (0, 10.1), (7, 9))]),
     play("animal no jardim", GARDEN, people=[walk((-7, 12), (0, 12), 10, kind="dog", tall=0.55)]),
     play("jardim fora do horário", replace(GARDEN, schedules=NIGHT), people=[walk((-7, 12), (0, 12), 10)]),
+    # Com a câmera em cima da porta, quem para diante dela fica com os pés fora da imagem.
+    play(
+        "para na porta, colado na câmera", DOORSTEP, people=[walk((0, 9), (0, 2.6), 40, (0, 9))],
+        expected=["access_dwell"],
+    ),
+    play("passa colado na câmera", DOORSTEP, people=[walk((0, 9), (0, 2.6), 3, (0, 9))]),
+    # Só metade do corpo aparece atrás de um carro ou de uma mureta: a caixa termina onde as pernas somem.
+    play(
+        "passa em frente ao jardim, atrás de um carro", GARDEN,
+        people=[walk((-7, 8.5), (7, 8.5), legless=[(3, 8, 0.45)])],
+    ),
+    play(
+        "para no jardim, atrás de um carro", GARDEN,
+        people=[walk((-7, 12), (0, 12), 75, legless=[(10, 80, 0.5)])], expected=["intrusion"],
+    ),
+    play("anda junto do muro, atrás de um carro", WALL, people=[walk((-7, 10), (7, 10), legless=[(3, 8, 0.5)])]),
+    play(
+        "se abaixa diante do portão", GATE,
+        people=[walk((-7, 12), (0, 12), 45, legless=(), crouched=[(8, 45, 0.45)])], expected=["access_dwell"],
+    ),
     play(
         "duas pessoas no jardim", GARDEN, people=[walk((-7, 12), (0, 12), 9), walk((7, 13), (1, 13), 12)],
         expected=["intrusion", "intrusion"],
@@ -255,7 +278,9 @@ def test_someone_lost_for_a_moment_is_still_the_same():
     """Passou atrás de um carro andando, ou ficou parado atrás de um poste: a contagem não recomeça."""
     walking = Stage(*AREAS).play(walk((-7, 12), (7, 12), (-7, 12), hidden=[(4, 7.2)]))
     assert walking.rules == ["roaming"]
-    assert len({visit.track for visit in walking.visits}) == 1
+    assert len({visit.since for visit in walking.visits}) == 1
+    # Cada zona fica no histórico de quem estava à vista ao entrar nela: o rastreador deu dois números à pessoa.
+    assert len({visit.track for visit in walking.visits}) == 2
     standing = Stage(GATE).play(walk((-7, 12), (0, 12), 45, hidden=[(15, 27)]))
     assert standing.rules == ["access_dwell"]
     assert standing.one("access_dwell").details["seconds"] >= 45
@@ -282,7 +307,7 @@ def test_repeated_passes_come_with_what_is_needed_to_check_them():
     event = stage.play(*passes(RED, BLUE, RED, GREEN, RED)).one("repeated")
     first, second, third = [visit for visit in stage.log.visits if not visit.active][::2]
     assert event.details == {
-        "count": 3, "limit": 3, "seconds": 240, "interval": 120, "way": "same",
+        "count": 3, "limit": 3, "seconds": 240, "interval": 120, "way": "same", "in_sight": False,
         "passes": [[first.track, round(first.entered * 1000)], [second.track, round(second.entered * 1000)]],
     }  # fmt: skip
     assert event.started == first.entered
@@ -369,7 +394,7 @@ def test_an_unusual_hour_needs_history(days, active, expected):
     log = stage.play(walk((-7, 12), (7, 12)), walk((7, 14), (-7, 14), start=100))
     assert log.rules == expected
     if expected:
-        assert log.states[0].details == {"hour": 15, "active": 1, "days": 30}
+        assert log.states[0].details == {"hour": 15, "busy": 1, "days": 30}
 
 
 def test_schedules_follow_the_clock_of_the_place():

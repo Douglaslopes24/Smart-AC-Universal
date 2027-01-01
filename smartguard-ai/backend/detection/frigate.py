@@ -8,7 +8,6 @@ O Frigate não grava nada: a gravação é do SmartGuard, e ligar as duas ocupar
 """
 
 import asyncio
-import hashlib
 import json
 import logging
 import math
@@ -24,11 +23,13 @@ import yaml
 
 from backend.core.clock import utcnow
 from backend.core.config import Settings
+from backend.core.ids import named_uuid7
 from backend.core.mqtt import MqttLink
 from backend.detection.catalog import KINDS
 from backend.detection.policy import WatchPlan
 from backend.detection.visits import Box, Scene, Visits
 from backend.tracking.ground import Ground
+from backend.zones.ignored import Ignored
 
 logger = logging.getLogger(__name__)
 
@@ -71,13 +72,6 @@ def configuration(base: dict[str, Any], plans: Iterable[WatchPlan], settings: Se
         mqtt |= {"user": settings.mqtt_user, "password": "{FRIGATE_MQTT_PASSWORD}"}
     mqtt |= {"topic_prefix": PREFIX, "client_id": PREFIX, "stats_interval": _STATS_SECONDS}
     return {**base, "mqtt": mqtt, "cameras": cameras}
-
-
-def track_id(event: str, started: float) -> UUID:
-    """O mesmo objeto do Frigate dá sempre o mesmo identificador: um reinício no meio não duplica a passagem."""
-    digest = int.from_bytes(hashlib.sha256(event.encode()).digest()[:10])
-    high, low = (digest >> 62) & 0xFFF, digest & ((1 << 62) - 1)
-    return UUID(int=(round(started * 1000) << 80) | (0x7 << 76) | (high << 64) | (0b10 << 62) | low)
 
 
 @dataclass(slots=True)
@@ -138,6 +132,10 @@ class FrigateWatch:
         self._tracks: dict[str, Tracked] = {}
         self._numbers: dict[str, Any] = {}
         self._photos: dict[str, float] = {}
+        # Pode ser trocado a qualquer momento, sem recomeçar nada no Frigate.
+        self.ignored = Ignored()
+        # Objetos que o Frigate acompanha e estão em uma zona ignorada.
+        self._hidden: set[str] = set()
         self._at = 0.0
         engine.watches[str(plan.camera_id)] = self
 
@@ -166,6 +164,10 @@ class FrigateWatch:
             self._change("active")
         if self._tracks:
             now = time.time()
+            # Quem está parado não gera notícia, e a zona pode ter sido desenhada ou ter entrado no horário agora.
+            for event, track in [*self._tracks.items()]:
+                if self._ignores(event, track.kind, track.box, now):
+                    self._hide(event, now)
             for track in self._tracks.values():
                 track.visible = track.still or now - track.last_at < _FRESH_SECONDS
                 if track.still:
@@ -193,15 +195,23 @@ class FrigateWatch:
         track, news = self._tracks.get(event), News([])
         at = float(after["end_time"] if ending and after.get("end_time") else after["frame_time"])
         seen_at, box = float(after["frame_time"]), _box(after["box"])
+        if self._ignores(event, kind, box, seen_at):
+            self._hide(event, at)
+            if ending:
+                self._hidden.discard(event)
+            return
+        came_out = event in self._hidden
+        self._hidden.discard(event)
         if track is None:
             if ending:
                 return
-            began = min(float(after["start_time"]), seen_at)
+            # Quem sai de uma zona ignorada chega agora. Por onde andou nela não é contado.
+            began = seen_at if came_out else min(float(after["start_time"]), seen_at)
             track = self._tracks[event] = Tracked(
-                track_id(event, began), self.next_number, kind, KINDS[kind].group, began, seen_at, 0.0, box
+                named_uuid7(began, event), self.next_number, kind, KINDS[kind].group, began, seen_at, 0.0, box
             )
             self.next_number += 1
-            track.early = [*self._walked(after, box, box, 0.0, seen_at), (seen_at, box)]
+            track.early = [*(() if came_out else self._walked(after, box, box, 0.0, seen_at)), (seen_at, box)]
             news.started = [track]
         else:
             self.visits.walk(track.id, self._walked(after, track.box, box, track.last_at, seen_at))
@@ -218,6 +228,17 @@ class FrigateWatch:
             self._ask_photo(event, after)
         news.tracks = [*self._tracks.values()]
         self._tell(news, at)
+
+    def _ignores(self, event: str, kind: str, box: Box, at: float) -> bool:
+        known = self._tracks.get(event)
+        return self.ignored.covers(kind, self.visits.foot_of(box, known.id if known else None), at)
+
+    def _hide(self, event: str, at: float) -> None:
+        """Entrou em uma zona ignorada: para o SmartGuard, saiu de cena."""
+        self._hidden.add(event)
+        self._photos.pop(event, None)
+        if track := self._tracks.pop(event, None):
+            self._tell(News([*self._tracks.values()], ended=[track]), at)
 
     def _tell(self, news: News, at: float) -> None:
         self._at = max(self._at, at)  # as notícias de dois objetos podem chegar trocadas

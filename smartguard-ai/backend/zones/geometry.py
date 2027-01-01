@@ -5,6 +5,17 @@ from collections.abc import Sequence
 from itertools import pairwise
 
 Point = tuple[float, float]
+# Um ponto em cima da borda da imagem não está dentro de forma nenhuma.
+_EDGE = 0.999
+
+
+def foot(box: Sequence[float]) -> Point:
+    """Onde alguém pisa: o meio da base da caixa [x, y, largura, altura]. É o que decide em que zona está.
+
+    Quem para colado na câmera tem os pés fora da imagem, e a caixa termina na borda. Conta como dentro dela.
+    """
+    x, y, width, height = box
+    return min(x + width / 2, _EDGE), min(y + height, _EDGE)
 
 
 def _turn(start: Point, end: Point, point: Point) -> float:

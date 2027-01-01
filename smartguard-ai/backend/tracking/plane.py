@@ -34,12 +34,17 @@ class Plane:
         height = self.slope * (foot - self.horizon)
         return height if self.ready and height > 0.5 * self.smallest else None
 
+    def below(self, top: float, size: float = 1.0) -> float | None:
+        """Onde pisa quem tem a cabeça em ``top`` e ``size`` vezes a altura comum."""
+        slope = self.slope * size
+        if not self.ready or slope > 0.85:
+            return None
+        return (top - slope * self.horizon) / (1 - slope)
+
     def foot_of(self, top: float, height: float) -> float:
         """Onde estão os pés. Cortados pela borda de baixo, são calculados pela posição da cabeça."""
         foot = top + height
-        if foot < 0.99 or not self.ready or self.slope > 0.85:
-            return foot
-        return max(foot, (top - self.slope * self.horizon) / (1 - self.slope))
+        return foot if foot < 0.99 else max(foot, self.below(top) or foot)
 
     def place(self, center: float, foot: float) -> tuple[float, float] | None:
         """Posição no chão, vista de cima: metros para o lado e de distância. ``center`` em alturas da imagem."""

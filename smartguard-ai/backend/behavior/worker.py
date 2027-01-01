@@ -1,0 +1,263 @@
+"""Serviço ``engine``: lê as posições de quem está em cena e percebe comportamentos.
+
+Não vê imagem nenhuma. Recebe do serviço ``vision`` a lista de quem está em cada câmera, aplica as regras e guarda o
+que aconteceu. Se parar, continua de onde estava: as posições das últimas duas horas ficam guardadas no Redis.
+"""
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from pydantic import TypeAdapter, ValidationError
+from redis.exceptions import RedisError
+from sqlalchemy import select
+
+from backend.behavior import events
+from backend.behavior.ledger import Change
+from backend.behavior.policy import BehaviorSettings, camera_plan
+from backend.behavior.scene import SILENCE, CameraScene, Memory, Visit
+from backend.behavior.store import EventStore, hour_profiles
+from backend.core.config import Settings
+from backend.database.models import Camera, Zone
+from backend.detection.policy import DetectionSettings
+from backend.detection.state import STREAM
+from backend.recorder import clips
+from backend.system import settings as system_settings
+from backend.workers.base import Worker
+
+logger = logging.getLogger(__name__)
+
+# Posição da leitura e o que se sabe de cada câmera. Tem validade porque inclui as cores de roupas vistas há pouco.
+STATE_KEY = "sg:engine:state"
+_STATE_SECONDS = 2 * 3600
+# Muda quando o formato guardado deixa de servir. A leitura continua do mesmo ponto, com a memória vazia.
+_STATE_VERSION = "1"
+_BATCH = 200
+_SNAPSHOT_SECONDS = 5
+_RELOAD_SECONDS = 60
+_PROFILE_SECONDS = 1800
+_memory: TypeAdapter[Memory] = TypeAdapter(Memory)
+
+
+class EngineWorker(Worker):
+    name = "engine"
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(settings)
+        self.options = BehaviorSettings()
+        self.visit_days = DetectionSettings().history_days
+        self.scenes: dict[str, CameraScene] = {}
+        self.store = EventStore(self.db)
+        self.position = "0"
+        # Leu tudo o que havia. Antes disso, o relógio das mensagens está atrasado em relação ao de agora.
+        self.up_to_date = False
+        self._zone = ZoneInfo("UTC")
+        self._reload = asyncio.Event()
+        self._news = asyncio.Event()
+        # Câmeras cuja memória mudou, ou que deixaram de existir, desde a última cópia guardada.
+        self._changed: set[str] = set()
+        self._troubled: set[str] = set()
+        self._snapshot_at = float("-inf")
+        self._profiles_at = float("-inf")
+
+    async def run(self) -> None:
+        await self._until_done(self._start)
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._listen())
+            group.create_task(self._read())
+            group.create_task(self.every(1, self.save, wake=self._news, slowest=10))
+            group.create_task(self.every(_RELOAD_SECONDS, self.load, wake=self._reload, slowest=10))
+            group.create_task(self.every(5, self.notice_silence))
+            group.create_task(self.every(60, self.forget))
+            group.create_task(self.every(3600, self.expire, jitter=60))
+
+    async def cleanup(self) -> None:
+        self._snapshot_at = float("-inf")
+        try:
+            await self.save()
+        except Exception as exc:
+            # Nada se perde: a posição guardada é anterior ao que faltou, e a leitura recomeça dela.
+            logger.warning("Os últimos acontecimentos serão processados de novo ao voltar: %s", exc)
+
+    async def _until_done(self, job: Callable[[], Awaitable[None]]) -> None:
+        while True:
+            try:
+                await job()
+                return
+            except Exception as exc:
+                logger.warning("Ainda não é possível começar: %s", exc)
+                await asyncio.sleep(2)
+
+    async def _start(self) -> None:
+        await self.load()
+        await self._restore()
+        await self.store.recover()
+        for camera_id, scene in self.scenes.items():
+            for item in scene.underway():
+                self.store.put(UUID(camera_id), item)
+
+    async def _listen(self) -> None:
+        async for raw in self.bus.listen():
+            if json.loads(raw).get("type") in ("zone.changed", "camera.changed", "settings.updated"):
+                self._reload.set()
+
+    # ------------------------------------------------------------ o que observar
+
+    async def load(self) -> None:
+        async with self.db.session() as session:
+            self.options = await system_settings.load(session, "behavior", BehaviorSettings)
+            self.visit_days = (await system_settings.load(session, "detection", DetectionSettings)).history_days
+            timezone = (await system_settings.load_general(session)).timezone
+            cameras = [*await session.scalars(select(Camera))]
+            zones: dict[UUID, list[Zone]] = {}
+            for zone in await session.scalars(select(Zone).order_by(Zone.id)):
+                zones.setdefault(zone.camera_id, []).append(zone)
+            changed_clock = timezone != self._zone.key
+            profiles = None
+            if changed_clock or time.monotonic() - self._profiles_at >= _PROFILE_SECONDS:
+                profiles = await hour_profiles(session, timezone)
+                self._profiles_at = time.monotonic()
+        self._zone = ZoneInfo(timezone)
+        self.store.clip_level = self.options.clip_level
+        plans = {str(camera.id): camera_plan(camera, zones.get(camera.id, []), self.options) for camera in cameras}
+        for camera_id in [*self.scenes]:
+            if camera_id not in plans:
+                self._keep(camera_id, self.scenes.pop(camera_id).silence())
+                self._changed.add(camera_id)
+        for camera_id, plan in plans.items():
+            scene = self.scenes.get(camera_id)
+            if scene is None:
+                scene = self.scenes[camera_id] = CameraScene(plan, self._clock)
+            elif scene.plan != plan or changed_clock:
+                scene.replace(plan)
+            if profiles is not None and camera_id in profiles:
+                scene.profile = profiles[camera_id]
+
+    def _clock(self, seconds: float) -> datetime:
+        return datetime.fromtimestamp(seconds, tz=self._zone)
+
+    # ------------------------------------------------------------ leitura
+
+    async def _read(self) -> None:
+        delay = 0.5
+        while True:
+            try:
+                answer = await self.redis.xread({STREAM: self.position}, count=_BATCH, block=2000)
+                delay = 0.5
+            except (RedisError, OSError) as exc:
+                logger.warning("Conexão com o Redis perdida, tentando de novo: %s", exc)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 10)
+                continue
+            messages = answer[0][1] if answer else []
+            for message_id, fields in messages:
+                self._hear(fields)
+                self.position = message_id
+            self.up_to_date = len(messages) < _BATCH
+            # Com muito atraso para recuperar, as outras tarefas também precisam da vez.
+            await asyncio.sleep(0)
+
+    def _hear(self, fields: dict[str, str]) -> None:
+        camera_id = fields.get("c", "")
+        scene = self.scenes.get(camera_id)
+        if scene is None:
+            return
+        try:
+            looks = json.loads(fields["l"]) if "l" in fields else None
+            self._keep(camera_id, scene.hear(json.loads(fields["d"]), looks))
+        except Exception:
+            # Uma mensagem estragada não pode parar a análise das outras câmeras.
+            if camera_id not in self._troubled:
+                self._troubled.add(camera_id)
+                logger.exception("As posições da câmera %s não puderam ser analisadas", scene.plan.name)
+            return
+        self._troubled.discard(camera_id)
+        self._changed.add(camera_id)
+
+    def _keep(self, camera_id: str, items: Iterable[Change | Visit]) -> None:
+        for item in items:
+            self.store.put(UUID(camera_id), item)
+            # O histórico das zonas pode esperar um segundo. Um acontecimento, não.
+            if isinstance(item, Change) and item.news != "update":
+                self._news.set()
+
+    async def notice_silence(self) -> None:
+        """Câmera que caiu ou foi desligada: quem estava em cena não está mais à vista."""
+        if not self.up_to_date:
+            return
+        for camera_id, scene in self.scenes.items():
+            if scene.memory.subjects and time.time() - scene.memory.heard > SILENCE:
+                self._keep(camera_id, scene.silence())
+                self._changed.add(camera_id)
+
+    async def forget(self) -> None:
+        """As cores das roupas somem no prazo, mesmo que ninguém mais passe pela câmera."""
+        for camera_id, scene in self.scenes.items():
+            if self.up_to_date and scene.forget(time.time()):
+                self._changed.add(camera_id)
+
+    # ------------------------------------------------------------ gravação
+
+    async def save(self) -> None:
+        """Grava o que aconteceu e, com tudo gravado, o ponto de onde continuar."""
+        state: dict[str, str] = {}
+        changed: set[str] = set()
+        if self._changed and time.monotonic() - self._snapshot_at >= _SNAPSHOT_SECONDS:
+            # A cópia é tirada antes: tudo o que ela já contou está na fila que será gravada agora.
+            changed, self._changed = self._changed, set()
+            state = self._snapshot(changed)
+        try:
+            async for saved in self.store.save():
+                await self.bus.publish(events.UPDATED, {"news": saved.news, "event": events.summary(saved.event)})
+                if saved.clip is not None:
+                    await self.bus.publish(clips.REQUESTED, {"id": saved.clip})
+            if state:
+                await self._write(state, changed)
+        except BaseException:
+            self._changed |= changed
+            raise
+
+    def _snapshot(self, changed: set[str]) -> dict[str, str]:
+        memories = {
+            camera_id: _memory.dump_json(self.scenes[camera_id].memory).decode()
+            for camera_id in changed
+            if camera_id in self.scenes
+        }
+        return {**memories, "version": _STATE_VERSION, "position": self.position}
+
+    async def _write(self, state: dict[str, str], changed: set[str]) -> None:
+        async with self.redis.pipeline(transaction=True) as pipe:
+            if gone := [camera_id for camera_id in changed if camera_id not in state]:
+                pipe.hdel(STATE_KEY, *gone)
+            pipe.hset(STATE_KEY, mapping=state)
+            pipe.expire(STATE_KEY, _STATE_SECONDS)
+            await pipe.execute()
+        self._snapshot_at = time.monotonic()
+
+    async def _restore(self) -> None:
+        state = await self.redis.hgetall(STATE_KEY)
+        self.position = state.pop("position", "0")
+        known = state.pop("version", None) == _STATE_VERSION
+        for camera_id, raw in state.items():
+            # A câmera que não existe mais, ou cuja memória não serve, também precisa ser regravada.
+            self._changed.add(camera_id)
+            scene = self.scenes.get(camera_id)
+            if scene is None:
+                continue
+            try:
+                if known:
+                    scene.memory = _memory.validate_json(raw)
+                    continue
+            except ValidationError:
+                pass
+            logger.warning("A memória da câmera %s é de outra versão e foi descartada", scene.plan.name)
+
+    async def expire(self) -> None:
+        removed = await self.store.expire(self.options.history_days, self.visit_days)
+        if removed:
+            logger.info("%d registros de comportamento antigos apagados", removed)

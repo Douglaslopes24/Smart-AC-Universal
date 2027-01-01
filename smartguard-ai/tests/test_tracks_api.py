@@ -499,6 +499,41 @@ async def test_service_follows_the_registry_and_the_connection(app, admin, visio
     assert await states(app) == {str(gate): "off", str(yard): "off"}
 
 
+async def test_ignored_zones_change_without_restarting_the_analysis(app, admin, vision):
+    gate, yard = await add_camera(admin), await add_camera(admin, "Quintal")
+    await vision.follow()
+    before = dict(vision.watches)
+    street = {
+        "name": "Rua",
+        "kind": "ignore",
+        "points": [[0, 0], [1, 0], [1, 0.4], [0, 0.4]],
+        "objects": ["vehicle"],
+    }
+    night = [{"start": "22:00", "end": "06:00"}]
+    zone = (await admin.post(f"{API}/cameras/{gate}/zones", json={**street, "schedules": night})).json()
+    await admin.post(f"{API}/cameras/{yard}/zones", json={**street, "kind": "watch"})
+    vision._reload = True
+    await vision.follow()
+    ignored = vision.watches[gate].ignored
+    # 1h da manhã em São Paulo são 4h em UTC.
+    at = datetime(2027, 1, 1, 4, tzinfo=UTC).timestamp()
+    assert ignored.covers("truck", (0.5, 0.2), at)
+    assert not ignored.covers("person", (0.5, 0.2), at)
+    assert not ignored.covers("truck", (0.5, 0.2), at + 12 * 3600)
+    assert not vision.watches[yard].ignored.areas
+    await vision.follow()
+    assert vision.watches[gate].ignored is ignored
+    await admin.put(f"{API}/system/settings/general", json={"site_name": "Casa", "timezone": "Asia/Tokyo"})
+    vision._reload = True
+    await vision.follow()
+    assert not vision.watches[gate].ignored.covers("truck", (0.5, 0.2), at)
+    await admin.delete(f"{API}/zones/{zone['id']}")
+    vision._reload = True
+    await vision.follow()
+    assert not vision.watches[gate].ignored.areas
+    assert vision.watches == before
+
+
 async def test_changes_in_the_engine_are_told_at_once(app, admin, vision):
     heard: list[dict] = []
     publish = vision.bus.publish

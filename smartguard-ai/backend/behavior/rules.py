@@ -212,6 +212,7 @@ def repeated(subject: Subject, view: View) -> Iterator[Finding]:
         details = {
             "count": len(times), "limit": limit, "seconds": round(entered - times[0]),
             "interval": round((entered - times[0]) / (len(times) - 1)), "way": _pattern(ways),
+            "in_sight": sure == len(before),
             "passes": [[item.subject, round(item.entered * 1000)] for item in before[-_SHOWN_PASSES:]],
         }  # fmt: skip
         yield _in(zone, "repeated", times[0], presence.seen, "suspicion", details)

@@ -41,6 +41,8 @@ class Presence:
     origin: Spot
     version: str
     entered: float | None = None
+    # Passagem em que estava quando entrou. O rastreador pode ter perdido a pessoa e dado outra a ela.
+    track: str = ""
     # Maior distância da zona desde a última vez dentro, em metros.
     away: float = 0.0
     # Começo de cada estada, contando a atual.
@@ -115,7 +117,7 @@ class Subject:
 
     @classmethod
     def arrive(cls, track: dict, group: str, at: float) -> "Subject":
-        spot = Spot.of(at, track["box"])
+        spot = Spot.of(at, track)
         return cls(
             id=track["id"], track=track["id"], number=track["n"], kind=track["kind"], group=group,
             since=track["since"] / 1000, start=spot, spot=spot, box=track["box"], seen=at, anchor=spot,
@@ -145,10 +147,11 @@ class Subject:
             way = measure.direction(presence.origin, self.spot)
         return Passage(self.id, presence.entered, presence.seen, self.look, way)
 
-    def move(self, box: list[float], speed: float, at: float, measure: Measure) -> Spot:
+    def move(self, track: dict, at: float, measure: Measure) -> Spot:
         """Registra uma nova posição e devolve a anterior."""
-        before, self.spot, self.box = self.spot, Spot.of(at, box), box
-        self.recent = [*(item for item in self.recent if at - item[1].at <= _RECENT_SECONDS), (speed, self.spot)]
+        before, self.spot, self.box = self.spot, Spot.of(at, track), track["box"]
+        recent = (item for item in self.recent if at - item[1].at <= _RECENT_SECONDS)
+        self.recent = [*recent, (track["speed"], self.spot)]
         if _apart_at_middle(self.anchor, self.spot, measure) > _STILL_RADIUS:
             self.anchor = self.spot
             self.moved = True
@@ -192,7 +195,7 @@ class Subject:
                 presence.first, presence.origin = spot.at, spot
             presence.seen, presence.away = spot.at, 0.0
             if presence.entered is None and spot.at - presence.first >= zone.tuning.enter:
-                presence.entered = presence.first
+                presence.entered, presence.track = presence.first, self.track
                 presence.visits = [*presence.visits[-_MAX_TIMES + 1 :], presence.first]
                 if zone.kind == "entry":
                     self.came_by = zone.name

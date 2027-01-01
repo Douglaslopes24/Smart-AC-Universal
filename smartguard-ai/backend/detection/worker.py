@@ -9,8 +9,10 @@ import logging
 import os
 import time
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from redis.exceptions import RedisError
@@ -21,7 +23,8 @@ from backend.core.bus import dumps
 from backend.core.clock import utcnow
 from backend.core.config import Settings
 from backend.core.crypto import SecretUnreadableError
-from backend.database.models import Camera
+from backend.database.models import Camera, Zone
+from backend.detection.catalog import kinds_of
 from backend.detection.frigate import NOT_INSTALLED, Frigate, FrigateWatch
 from backend.detection.models import Model, available
 from backend.detection.policy import DetectionSettings, WatchPlan, plan_for
@@ -35,6 +38,8 @@ from backend.system import settings as system_settings
 from backend.tracking.ground import Ground
 from backend.tracking.store import TrackStore
 from backend.workers.base import Worker
+from backend.zones.ignored import Area, Ignored
+from backend.zones.schedule import stored
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +49,11 @@ _WRITE_SECONDS = 5
 _RETRY_MODEL_SECONDS = 60
 _GROUND_SECONDS = 300
 _OFF: dict[str, Any] = {"since": None, "detail": None, "fps": None, "analysed": None, "ms": None, "counts": {}}
+
+
+def _ignored_area(zone: Zone) -> Area:
+    points = tuple((float(x), float(y)) for x, y in zone.points)
+    return Area(points, kinds_of(zone.objects), stored(zone.schedules))
 
 
 def workers_for(cores: int) -> int:
@@ -65,6 +75,7 @@ class VisionWorker(Worker):
         self.store = TrackStore(self.db, settings.data_dir)
         self.frigate = Frigate(settings) if settings.frigate_installed else None
         self.plans: dict[UUID, tuple[str, WatchPlan]] = {}
+        self.ignored: dict[UUID, tuple[Area, ...]] = {}
         self.known: set[UUID] = set()
         self.watches: dict[UUID, Watch | FrigateWatch] = {}
         self.grounds: dict[UUID, Ground] | None = None
@@ -72,6 +83,7 @@ class VisionWorker(Worker):
         self._scenes: asyncio.Queue[Scene] = asyncio.Queue()
         self._reload = True
         self._loaded_at = 0.0
+        self._zone = ZoneInfo("UTC")
         self._model_tried_at = float("-inf")
         self._opened: tuple[str, str] | None = None
         self._reported: dict[UUID, tuple[str, str | None]] = {}
@@ -132,7 +144,7 @@ class VisionWorker(Worker):
     async def _listen(self) -> None:
         async for raw in self.bus.listen():
             match json.loads(raw).get("type"):
-                case "camera.changed" | "camera.measured" | "settings.updated":
+                case "camera.changed" | "camera.measured" | "settings.updated" | "zone.changed":
                     self._reload = True
                     self.wake.set()
                 case "camera.status":
@@ -182,6 +194,10 @@ class VisionWorker(Worker):
     async def load(self) -> None:
         async with self.db.session() as session:
             self.options = await system_settings.load(session, "detection", DetectionSettings)
+            timezone = (await system_settings.load_general(session)).timezone
+            ignored: dict[UUID, tuple[Area, ...]] = {}
+            for zone in await session.scalars(select(Zone).where(Zone.kind == "ignore", Zone.enabled)):
+                ignored[zone.camera_id] = (*ignored.get(zone.camera_id, ()), _ignored_area(zone))
             cameras = list(await session.scalars(select(Camera)))
             plans = {}
             for camera in cameras:
@@ -192,6 +208,11 @@ class VisionWorker(Worker):
                 if plan is not None:
                     plans[camera.id] = (camera.name, plan)
         self.plans, self.known = plans, {camera.id for camera in cameras}
+        self.ignored = ignored
+        if timezone != self._zone.key:
+            self._zone = ZoneInfo(timezone)
+            for watch in self.watches.values():
+                watch.ignored = Ignored(watch.ignored.areas, self._clock)
         self._reload, self._loaded_at = False, time.monotonic()
 
     async def follow(self) -> None:
@@ -219,9 +240,15 @@ class VisionWorker(Worker):
         for camera_id, (name, plan) in wanted.items():
             if camera_id not in self.watches:
                 self.watches[camera_id] = self._open_watch(plan, name, self.grounds.setdefault(camera_id, Ground()))
-            self.watches[camera_id].name = name
+            watch = self.watches[camera_id]
+            watch.name = name
+            if watch.ignored.areas != (areas := self.ignored.get(camera_id, ())):
+                watch.ignored = Ignored(areas, self._clock)
         await self._allow()
         await self._report()
+
+    def _clock(self, seconds: float) -> datetime:
+        return datetime.fromtimestamp(seconds, tz=self._zone)
 
     def _open_watch(self, plan: WatchPlan, name: str, ground: Ground) -> Watch | FrigateWatch:
         first = self._numbers.get(plan.camera_id, 1)

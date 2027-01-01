@@ -12,10 +12,12 @@ from pydantic import AwareDatetime
 from backend.api.deps import AppSettings, Bus, DbSession, Principal, require
 from backend.api.errors import ApiError, not_found
 from backend.api.media import send_file
+from backend.api.routers.behavior import CrossedOut, EventOut, event_out
 from backend.api.routers.cameras import get_camera
 from backend.api.routers.recordings import End, Start, check_period
 from backend.api.schemas import Output, Page
 from backend.auth.permissions import Permission
+from backend.behavior import history as behavior
 from backend.core.clock import utcnow
 from backend.database.models import ObjectTrack
 from backend.detection import policy  # noqa: F401  registra os ajustes de IA no painel
@@ -55,6 +57,9 @@ class TrackOut(Output):
 
 class TrackDetail(TrackOut):
     path: list[Any]
+    # Zonas por onde passou, na ordem, e o que o motor de comportamento percebeu.
+    zones: list[CrossedOut] = []
+    events: list[EventOut] = []
 
 
 class MarkOut(Output):
@@ -179,8 +184,12 @@ async def _get(session: DbSession, track_id: UUID) -> ObjectTrack:
 
 
 @router.get("/tracks/{track_id}")
-async def read_track(track_id: UUID, _: Analyst, session: DbSession) -> TrackDetail:
-    return TrackDetail.model_validate(await _get(session, track_id))
+async def read_track(track_id: UUID, principal: Analyst, session: DbSession) -> TrackDetail:
+    track = TrackDetail.model_validate(await _get(session, track_id))
+    track.zones = [CrossedOut.model_validate(item) for item in await behavior.zones_of(session, track_id)]
+    if principal.can(Permission.INCIDENTS_VIEW):
+        track.events = [event_out(event) for event in await behavior.of_track(session, track_id)]
+    return track
 
 
 @router.get("/tracks/{track_id}/photo.jpg", response_class=Response)

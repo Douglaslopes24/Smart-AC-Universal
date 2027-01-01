@@ -2,9 +2,9 @@
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator
 
 Clock = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
@@ -33,6 +33,12 @@ class Schedule(BaseModel):
 
 
 Schedules = Annotated[tuple[Schedule, ...], Field(max_length=14)]
+_stored: TypeAdapter[tuple[Schedule, ...]] = TypeAdapter(tuple[Schedule, ...])
+
+
+def stored(value: Sequence[Any]) -> tuple[Schedule, ...]:
+    """As faixas guardadas no banco."""
+    return _stored.validate_python(value)
 
 
 def covered(schedules: Sequence[Schedule], moment: datetime) -> bool:
