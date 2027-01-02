@@ -218,14 +218,11 @@ export function CameraPage() {
                 videoRef={video}
                 onAudio={setHasAudio}
                 className={fullscreen.active ? 'h-dvh' : 'aspect-video max-h-[78dvh] w-full'}
-              />
-              {drawn && outlines && (
-                <ZonesOver key={`zonas-${camera.id}`} camera={camera} stream={stream} video={video} zones={zones.data!} busy={busy} />
-              )}
-              {analysed && boxes && <TrackOverlay key={`caixas-${camera.id}`} cameraId={camera.id} video={video} />}
-              {burning.length > 0 && boxes && (
-                <HazardsOver key={`perigos-${camera.id}`} camera={camera} stream={stream} video={video} found={burning} />
-              )}
+              >
+                {drawn && outlines && <ZonesOver camera={camera} stream={stream} video={video} zones={zones.data!} busy={busy} />}
+                {analysed && boxes && <TrackOverlay cameraId={camera.id} video={video} />}
+                {burning.length > 0 && boxes && <HazardsOver camera={camera} stream={stream} video={video} found={burning} />}
+              </LiveVideo>
               {fullscreen.active && <FullscreenNotices className="absolute inset-x-0 top-0 z-10" />}
               {fullscreen.active && (
                 <Button icon={Minimize} small onClick={fullscreen.toggle} className="absolute right-3 bottom-3 opacity-60 hover:opacity-100">

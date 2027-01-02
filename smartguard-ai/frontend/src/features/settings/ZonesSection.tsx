@@ -92,7 +92,10 @@ export function ZonesSection() {
       </p>
       {groups.map((group) => (
         <section key={group.environment?.id ?? 'sem'}>
-          {(groups.length > 1 || group.environment) && <h2 className="mb-3 text-lg font-semibold">{group.environment?.name ?? 'Sem ambiente'}</h2>}
+          {/* Com um grupo só, sem nome, o título não acrescenta nada à tela. */}
+          <h2 className={groups.length > 1 || group.environment ? 'mb-3 text-lg font-semibold' : 'sr-only'}>
+            {group.environment?.name ?? (groups.length > 1 ? 'Sem ambiente' : 'Câmeras')}
+          </h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4">
             {group.cameras.map((camera) => (
               <Card key={camera.id} camera={camera} zones={zones.data.filter((zone) => zone.camera_id === camera.id)} />

@@ -1,6 +1,6 @@
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ServerOff } from 'lucide-react'
-import { Component, lazy, type ReactNode } from 'react'
+import { Component, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError } from 'react-router-dom'
 import { Lens } from '@/components/brand'
 import { Button, ConfirmProvider, Empty, Notice, ToastProvider } from '@/components/ui'
@@ -9,43 +9,42 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { AppShell } from '@/layout/AppShell'
 import { ApiError } from '@/lib/api'
+import { page } from '@/lib/page'
 import { RealtimeProvider } from '@/lib/realtime'
 import { SessionProvider, useSession } from '@/lib/session'
 
-const SetupPage = lazy(() => import('@/features/setup/SetupPage').then((m) => ({ default: m.SetupPage })))
-const SystemPage = lazy(() => import('@/features/system/SystemPage').then((m) => ({ default: m.SystemPage })))
-const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
-const SettingsIndex = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsIndex })))
-const ZonesSection = lazy(() => import('@/features/settings/ZonesSection').then((m) => ({ default: m.ZonesSection })))
-const BehaviorSection = lazy(() => import('@/features/settings/BehaviorSection').then((m) => ({ default: m.BehaviorSection })))
-const RiskSection = lazy(() => import('@/features/settings/RiskSection').then((m) => ({ default: m.RiskSection })))
-const EnvironmentSection = lazy(() => import('@/features/settings/environment/EnvironmentSection').then((m) => ({ default: m.EnvironmentSection })))
-const HomeAssistantSection = lazy(() =>
-  import('@/features/settings/environment/HomeAssistantSection').then((m) => ({ default: m.HomeAssistantSection })),
-)
-const AlertsSection = lazy(() => import('@/features/settings/alerts/AlertsSection').then((m) => ({ default: m.AlertsSection })))
-const TelegramSection = lazy(() => import('@/features/settings/alerts/TelegramSection').then((m) => ({ default: m.TelegramSection })))
-const WhatsAppSection = lazy(() => import('@/features/settings/alerts/WhatsAppSection').then((m) => ({ default: m.WhatsAppSection })))
-const GeneralSection = lazy(() => import('@/features/settings/GeneralSection').then((m) => ({ default: m.GeneralSection })))
-const UsersSection = lazy(() => import('@/features/settings/UsersSection').then((m) => ({ default: m.UsersSection })))
-const CamerasPage = lazy(() => import('@/features/cameras/CamerasPage').then((m) => ({ default: m.CamerasPage })))
-const CameraPage = lazy(() => import('@/features/cameras/CameraPage').then((m) => ({ default: m.CameraPage })))
-const ZonesPage = lazy(() => import('@/features/zones/ZonesPage').then((m) => ({ default: m.ZonesPage })))
-const RecordingsLayout = lazy(() => import('@/features/recordings/RecordingsLayout').then((m) => ({ default: m.RecordingsLayout })))
-const ReplayPage = lazy(() => import('@/features/recordings/ReplayPage').then((m) => ({ default: m.ReplayPage })))
-const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) => ({ default: m.ClipsPage })))
-const AnalysisLayout = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisLayout })))
-const AnalysisIndex = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisIndex })))
-const PatternsPage = lazy(() => import('@/features/analysis/PatternsPage').then((m) => ({ default: m.PatternsPage })))
-const BehaviorPage = lazy(() => import('@/features/behavior/BehaviorPage').then((m) => ({ default: m.BehaviorPage })))
-const IncidentsPage = lazy(() => import('@/features/incidents/IncidentsPage').then((m) => ({ default: m.IncidentsPage })))
-const IncidentPage = lazy(() => import('@/features/incidents/IncidentPage').then((m) => ({ default: m.IncidentPage })))
-const StorageSection = lazy(() => import('@/features/settings/StorageSection').then((m) => ({ default: m.StorageSection })))
-const DetectionSection = lazy(() => import('@/features/settings/DetectionSection').then((m) => ({ default: m.DetectionSection })))
-const CamerasSection = lazy(() => import('@/features/settings/cameras/CamerasSection').then((m) => ({ default: m.CamerasSection })))
-const AddCameraPage = lazy(() => import('@/features/settings/cameras/AddCameraPage').then((m) => ({ default: m.AddCameraPage })))
-const EditCameraPage = lazy(() => import('@/features/settings/cameras/EditCameraPage').then((m) => ({ default: m.EditCameraPage })))
-const AccountPage = lazy(() => import('@/features/account/AccountPage').then((m) => ({ default: m.AccountPage })))
+const SetupPage = page(() => import('@/features/setup/SetupPage'), 'SetupPage')
+const SystemPage = page(() => import('@/features/system/SystemPage'), 'SystemPage')
+const SettingsPage = page(() => import('@/features/settings/SettingsPage'), 'SettingsPage')
+const SettingsIndex = page(() => import('@/features/settings/SettingsPage'), 'SettingsIndex')
+const ZonesSection = page(() => import('@/features/settings/ZonesSection'), 'ZonesSection')
+const BehaviorSection = page(() => import('@/features/settings/BehaviorSection'), 'BehaviorSection')
+const RiskSection = page(() => import('@/features/settings/RiskSection'), 'RiskSection')
+const EnvironmentSection = page(() => import('@/features/settings/environment/EnvironmentSection'), 'EnvironmentSection')
+const HomeAssistantSection = page(() => import('@/features/settings/environment/HomeAssistantSection'), 'HomeAssistantSection')
+const AlertsSection = page(() => import('@/features/settings/alerts/AlertsSection'), 'AlertsSection')
+const TelegramSection = page(() => import('@/features/settings/alerts/TelegramSection'), 'TelegramSection')
+const WhatsAppSection = page(() => import('@/features/settings/alerts/WhatsAppSection'), 'WhatsAppSection')
+const GeneralSection = page(() => import('@/features/settings/GeneralSection'), 'GeneralSection')
+const UsersSection = page(() => import('@/features/settings/UsersSection'), 'UsersSection')
+const CamerasPage = page(() => import('@/features/cameras/CamerasPage'), 'CamerasPage')
+const CameraPage = page(() => import('@/features/cameras/CameraPage'), 'CameraPage')
+const ZonesPage = page(() => import('@/features/zones/ZonesPage'), 'ZonesPage')
+const RecordingsLayout = page(() => import('@/features/recordings/RecordingsLayout'), 'RecordingsLayout')
+const ReplayPage = page(() => import('@/features/recordings/ReplayPage'), 'ReplayPage')
+const ClipsPage = page(() => import('@/features/recordings/ClipsPage'), 'ClipsPage')
+const AnalysisLayout = page(() => import('@/features/analysis/AnalysisLayout'), 'AnalysisLayout')
+const AnalysisIndex = page(() => import('@/features/analysis/AnalysisLayout'), 'AnalysisIndex')
+const PatternsPage = page(() => import('@/features/analysis/PatternsPage'), 'PatternsPage')
+const BehaviorPage = page(() => import('@/features/behavior/BehaviorPage'), 'BehaviorPage')
+const IncidentsPage = page(() => import('@/features/incidents/IncidentsPage'), 'IncidentsPage')
+const IncidentPage = page(() => import('@/features/incidents/IncidentPage'), 'IncidentPage')
+const StorageSection = page(() => import('@/features/settings/StorageSection'), 'StorageSection')
+const DetectionSection = page(() => import('@/features/settings/DetectionSection'), 'DetectionSection')
+const CamerasSection = page(() => import('@/features/settings/cameras/CamerasSection'), 'CamerasSection')
+const AddCameraPage = page(() => import('@/features/settings/cameras/AddCameraPage'), 'AddCameraPage')
+const EditCameraPage = page(() => import('@/features/settings/cameras/EditCameraPage'), 'EditCameraPage')
+const AccountPage = page(() => import('@/features/account/AccountPage'), 'AccountPage')
 
 function PageError() {
   const error = useRouteError()

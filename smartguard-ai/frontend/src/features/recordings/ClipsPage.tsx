@@ -182,6 +182,7 @@ export function ClipsPage() {
         </div>
       ) : (
         <>
+          <h2 className="sr-only">Lista de vídeos</h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
             {clips.items.map((clip) => (
               <Card key={clip.id} clip={clip} onOpen={() => setOpen(clip)} />

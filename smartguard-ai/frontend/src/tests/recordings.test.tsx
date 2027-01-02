@@ -154,7 +154,7 @@ describe('calendário', () => {
     render(<DayPicker day="2026-05-10" days={['2026-05-08', '2026-05-10']} onChange={change} />)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Próximo dia' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Dia anterior' }))
-    fireEvent.click(screen.getByRole('button', { name: /Escolher o dia/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Escolher outro dia/ }))
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'sábado, 9 de maio' }).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'sexta-feira, 8 de maio' }))
     expect(change.mock.calls).toEqual([['2026-05-08'], ['2026-05-08']])

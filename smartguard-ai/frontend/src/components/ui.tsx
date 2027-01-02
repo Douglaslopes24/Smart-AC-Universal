@@ -274,12 +274,15 @@ export function Switch({
 
 export function Panel({
   title,
+  spoken,
   description,
   actions,
   className,
   children,
 }: {
   title?: string
+  /** Título só para quem ouve a página, quando na tela ele repetiria o da própria página. */
+  spoken?: string
   description?: ReactNode
   actions?: ReactNode
   className?: string
@@ -287,6 +290,7 @@ export function Panel({
 }) {
   return (
     <section className={cx('min-w-0 rounded-card border border-line bg-panel p-4 sm:p-5', className)}>
+      {spoken && <h2 className="sr-only">{spoken}</h2>}
       {(title || actions) && (
         <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>

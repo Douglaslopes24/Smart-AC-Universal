@@ -43,7 +43,11 @@ before(async () => {
 /** Abre a página e espera os dados chegarem. */
 async function visit(page, route) {
   await page.goto(URL_BASE + route)
-  await page.locator('main h1').first().waitFor()
+  const title = page.locator('main h1').first()
+  await title.waitFor().catch(async () => {
+    await shot(page, 'todas-nao-abriu')
+    throw new Error(`${route} não abriu. Na tela: ${(await page.locator('body').innerText()).slice(0, 300)}`)
+  })
   await page.waitForFunction(() => ![...document.querySelectorAll('[role=status]')].some((item) => /^Carregando/.test(item.textContent.trim())))
   await page.waitForTimeout(250)
 }
@@ -83,7 +87,46 @@ describe('aparência e acessibilidade', { concurrency: 3 }, () => {
       })
 })
 
-/** Clica e diz o que mudou logo em seguida: a página, o endereço, um pedido ao servidor, uma janela, a tela cheia. Nada é defeito. */
+describe('um arquivo do painel que não chega', { concurrency: 2 }, () => {
+  const open = async (run) => {
+    const { browser, context, page } = await openBrowser('computador', { storageState })
+    try {
+      await visit(page, '/')
+      await run(page, context)
+    } finally {
+      await browser.close()
+    }
+  }
+  const go = (page, name) => page.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name }).first().click()
+
+  test('com a rede fora, a página espera e abre sozinha quando ela volta', () =>
+    open(async (page, context) => {
+      await context.setOffline(true)
+      await go(page, 'Gravações')
+      await page.waitForTimeout(3_000)
+      assert.equal(await page.getByText('Esta página encontrou um erro').count(), 0)
+      await context.setOffline(false)
+      await page.getByRole('heading', { name: 'Gravações', level: 1 }).waitFor({ timeout: 15_000 })
+    }))
+
+  test('se ele não existe mais, o painel recarrega uma vez só e explica', () =>
+    open(async (page, context) => {
+      let asked = 0
+      await context.route('**/assets/ReplayPage-*.js', (route) => (asked++, route.fulfill({ status: 404, body: '' })))
+      await go(page, 'Gravações')
+      await page.getByText('Um arquivo do painel não chegou').waitFor({ timeout: 15_000 })
+      await page.waitForTimeout(1_500)
+      assert.equal(asked, 2)
+      await context.unroute('**/assets/ReplayPage-*.js')
+      await page.getByRole('button', { name: 'Recarregar' }).click()
+      await page.getByRole('heading', { name: 'Gravações', level: 1 }).waitFor({ timeout: 15_000 })
+    }))
+})
+
+/**
+ * Clica e diz o que mudou logo em seguida: a página, o endereço, um pedido ao servidor, uma janela, a tela cheia, ou o
+ * navegador apontando o campo que falta preencher. Nada é defeito.
+ */
 async function press(page, button) {
   const asked = []
   const note = (request) => request.url().includes('/api/') && asked.push(request.url())
@@ -95,7 +138,6 @@ async function press(page, button) {
   await page.evaluate(() => {
     window.sgClick = null
     const where = location.href
-    const focus = document.activeElement
     addEventListener('click', () => {
       let changes = 0
       const watcher = new MutationObserver((all) => (changes += all.length))
@@ -104,7 +146,7 @@ async function press(page, button) {
       setTimeout(() => {
         changes += watcher.takeRecords().length
         watcher.disconnect()
-        window.sgClick = { changed: changes > 0 || location.href !== where, focus: document.activeElement !== focus }
+        window.sgClick = { changed: changes > 0 || location.href !== where || document.activeElement.matches('form :invalid') }
       }, 0)
     }, { capture: true, once: true })
   })
@@ -122,6 +164,13 @@ async function press(page, button) {
     page.off('download', open)
   }
 }
+
+/** A única escolha feita em um grupo, como a aba aberta. Tocar nela de novo não muda nada, e está certo. */
+const isChosen = (button) =>
+  button.evaluate((item) => {
+    const chosen = '[aria-selected=true], [aria-pressed=true]'
+    return item.matches(chosen) && item.closest('[role=group], [role=tablist]')?.querySelectorAll(chosen).length === 1
+  })
 
 const nameOf = (button) => button.evaluate((item) => (item.getAttribute('aria-label') || item.textContent || item.outerHTML).trim().replace(/\s+/g, ' ').slice(0, 80))
 
@@ -153,7 +202,7 @@ test('todo botão faz alguma coisa, e toda ligação leva a uma página que exis
           const name = await nameOf(button)
           pressed++
           if (!(await press(page, button).catch((error) => (problems.push(`${route}, "${name}": ${error.message.split('\n')[0]}`), true)))) {
-            found.push(`${route}: "${name}" não fez nada`)
+            if (!(await isChosen(button))) found.push(`${route}: "${name}" não fez nada`)
             continue
           }
           // Uma janela aberta tem os próprios botões. Cada uma é percorrida uma vez.
@@ -177,7 +226,7 @@ test('todo botão faz alguma coisa, e toda ligação leva a uma página que exis
             const label = await nameOf(option)
             pressed++
             if (!(await press(page, option).catch((error) => (problems.push(`${route}, "${title}", "${label}": ${error.message.split('\n')[0]}`), true))))
-              found.push(`${route}, janela "${title}": "${label}" não fez nada`)
+              if (!(await isChosen(option))) found.push(`${route}, janela "${title}": "${label}" não fez nada`)
           }
         }
       }

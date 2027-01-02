@@ -196,9 +196,10 @@ export class Replay {
       to: new Date(at + AFTER_MS).toISOString(),
     })
     const url = `/api/v1/recordings/playlist.m3u8?${query}`
-    const { default: Library } = await import('hls.js')
+    const Library = await import('hls.js').then((file) => file.default, () => null)
     if (this.stopped || opening !== this.opening) return
-    if (Library.isSupported()) this.openWithLibrary(Library, url, at, nothing)
+    if (!Library) this.change('error')
+    else if (Library.isSupported()) this.openWithLibrary(Library, url, at, nothing)
     else if (this.video.canPlayType('application/vnd.apple.mpegurl')) await this.openNative(url, at, nothing, opening)
     else this.change('unsupported')
     this.setRate(rate)

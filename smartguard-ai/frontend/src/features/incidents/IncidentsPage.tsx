@@ -106,7 +106,7 @@ export function IncidentsPage() {
           ))}
         </SelectField>
       </div>
-      <Panel>
+      <Panel spoken="Lista de incidentes">
         {list.isPending ? (
           <Loading />
         ) : list.error && !list.items.length ? (

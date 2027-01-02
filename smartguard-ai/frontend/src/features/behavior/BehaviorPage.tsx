@@ -122,7 +122,7 @@ export function BehaviorPage() {
           ))}
         </SelectField>
       </div>
-      <Panel>
+      <Panel spoken="Lista de acontecimentos">
         {list.isPending ? (
           <Loading />
         ) : list.error && !list.items.length ? (

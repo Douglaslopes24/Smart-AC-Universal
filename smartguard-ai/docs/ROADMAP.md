@@ -24,7 +24,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | 6 | Fogo, fumaça e água | **Concluída com vídeo real e sensores simulados** |
 | 7 | Motor de risco e incidentes | **Concluída com vídeo simulado, menos o peso da manipulação de portas** |
 | 8 | Telegram e WhatsApp | **Concluída com servidores de teste, falta uma conta real** |
-| 9 | Dashboard e interface completa | Pendente |
+| 9 | Dashboard e interface completa | **Concluída no Chrome, falta validar no iPhone e no Firefox** |
 | 10 | Home Assistant | Pendente |
 | 11 | Segurança, otimização e instalador | Pendente |
 
@@ -261,3 +261,27 @@ Os dois canais falam com as contas oficiais. **Não havia conta nem acesso ao Te
 - **No WhatsApp, quem nunca escreveu para o número só recebe modelos aprovados pela Meta.** O painel cria os modelos e acompanha a aprovação. A Meta cobra pelas mensagens.
 - **Os alertas dependem da internet.** Sem ela, o painel na rede local continua avisando.
 - A foto e o vídeo saem do local e passam pelos servidores do Telegram ou da Meta.
+
+## Fase 9: painel inicial e interface completa
+
+As telas nasceram junto com cada fase. Esta juntou o que faltava, o painel inicial completo e a análise de padrões, e conferiu tudo de uma vez: cada página aberta em três tamanhos de tela e nos dois temas, e cada botão clicado em um navegador de verdade.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Painel inicial | Testado | Câmeras no ar e fora, pessoas, acontecimentos do dia, risco, processador, memória, placa de vídeo, disco e gravação. Os números vêm do servidor |
+| "Precisa de você" | Testado | Câmera fora do ar, disco, serviço parado, alerta que não saiu e incidente para conferir, do mais grave ao menos grave, cada um com o caminho para resolver |
+| Câmeras | Testado | Grade por ambiente, tela cheia, seleção, acontecimentos, histórico e ajustes de cada uma. Na grade, a câmera com algo acontecendo fica contornada |
+| Avisos na tela cheia | Testado | Quem deixa as câmeras em um monitor de parede também é avisado |
+| Movimento | Testado | Por hora, dia e tipo, com tabela e comparação entre câmeras |
+| Padrões | Testado | Horários de maior movimento por dia da semana, tempo de permanência e quem foi e voltou |
+| Incidentes, gravações e configurações | Testado | Feitos nas fases 3 a 8 e conferidos de novo aqui |
+| Celular, tablet e computador | Testado | 29 páginas em 3 tamanhos e 2 temas: nada cortado e nenhum erro no navegador |
+| Acessibilidade | Testado | As mesmas 174 telas e as janelas que elas abrem, sem falha na verificação automática da WCAG 2.2 nível AA |
+| Nenhum botão sem função | Testado | 394 botões clicados, 10 janelas e 64 ligações. Uma página nova sem teste faz a conferência falhar |
+| Segurança e Backup nas configurações | **Pendente** | Fazem parte da fase 11 |
+
+### Limites conhecidos
+
+- **Só o Chrome foi testado.** O vídeo ao vivo no iPhone e no Firefox usa caminhos próprios, que estão prontos e ainda não foram validados.
+- **A verificação automática de acessibilidade acha só parte dos problemas.** Falta o teste de uma pessoa que use leitor de tela.
+- As horas de maior movimento ficam mais confiáveis com algumas semanas de uso. Com poucos dias, a tela diz quantos contou.

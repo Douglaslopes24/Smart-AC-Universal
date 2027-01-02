@@ -32,7 +32,7 @@ export function DayPicker({
       <IconButton label="Dia anterior" icon={ChevronLeft} disabled={!before} onClick={() => before && onChange(before)} />
       <Button
         icon={CalendarDays}
-        aria-label={`Escolher o dia. Agora: ${dayName(day)}`}
+        aria-label={`${name}: ${dayName(day)}. Escolher outro dia`}
         onClick={() => {
           setMonth(day.slice(0, 7))
           setOpen(true)

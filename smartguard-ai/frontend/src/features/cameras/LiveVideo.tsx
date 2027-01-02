@@ -45,10 +45,12 @@ export interface LiveVideoProps {
   videoRef?: RefObject<HTMLVideoElement | null>
   onAudio?: (available: boolean) => void
   className?: string
+  /** O que é desenhado sobre a imagem. O aviso de que ela não está chegando fica por cima. */
+  children?: ReactNode
 }
 
 /** Imagem ao vivo de uma câmera, com aviso claro quando não há imagem. */
-export function LiveVideo({ camera, stream, small, muted = true, videoRef, onAudio, className }: LiveVideoProps) {
+export function LiveVideo({ camera, stream, small, muted = true, videoRef, onAudio, className, children }: LiveVideoProps) {
   const box = useRef<HTMLDivElement>(null)
   const own = useRef<HTMLVideoElement>(null)
   const ref = videoRef ?? own
@@ -99,6 +101,7 @@ export function LiveVideo({ camera, stream, small, muted = true, videoRef, onAud
           Este navegador não abre {codec ? codecName(codec) : 'o formato desta câmera'}. Mostrando uma foto a cada 10 segundos.
         </p>
       )}
+      {children}
       {!camera.enabled && (
         <Cover small={small} icon={<CirclePause aria-hidden className="size-7" />} title="Câmera desativada" />
       )}
