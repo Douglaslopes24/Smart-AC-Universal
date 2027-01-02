@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     mqtt_port: int = 1883
     mqtt_user: str = "smartguard"
     mqtt_password: SecretStr | None = None
+    # Como o Home Assistant entra no mesmo servidor MQTT. A senha vem do arquivo .env.
+    mqtt_ha_user: str = "homeassistant"
+    mqtt_ha_password: SecretStr | None = None
+    # A porta do servidor MQTT para quem está fora deste computador.
+    mqtt_public_port: int = 1883
 
     # Para onde vão as mensagens. Outro endereço é um ambiente de testes, e as mensagens são marcadas assim.
     telegram_url: str = "https://api.telegram.org"

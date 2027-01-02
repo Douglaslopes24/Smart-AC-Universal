@@ -1,0 +1,264 @@
+[
+ {
+  "selector": {
+   "text": {
+    "type": "text",
+    "multiline": false,
+    "multiple": false
+   }
+  },
+  "name": "broker",
+  "required": true
+ },
+ {
+  "selector": {
+   "number": {
+    "mode": "box",
+    "min": 1.0,
+    "max": 65535.0,
+    "step": 1.0
+   }
+  },
+  "type": "integer",
+  "name": "port",
+  "required": true,
+  "default": 1883
+ },
+ {
+  "selector": {
+   "select": {
+    "options": [
+     "5",
+     "3.1.1",
+     "3.1"
+    ],
+    "mode": "dropdown",
+    "multiple": false,
+    "custom_value": false,
+    "sort": false
+   }
+  },
+  "name": "protocol",
+  "required": true,
+  "default": "5"
+ },
+ {
+  "selector": {
+   "text": {
+    "type": "text",
+    "multiline": false,
+    "multiple": false
+   }
+  },
+  "name": "username",
+  "required": false,
+  "optional": true
+ },
+ {
+  "selector": {
+   "text": {
+    "type": "password",
+    "multiline": false,
+    "multiple": false
+   }
+  },
+  "name": "password",
+  "required": false,
+  "optional": true,
+  "secret": true
+ },
+ {
+  "type": "expandable",
+  "schema": [
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "client_id",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "number": {
+      "mode": "box",
+      "min": 15.0,
+      "step": "any",
+      "unit_of_measurement": "sec"
+     }
+    },
+    "type": "integer",
+    "name": "keepalive",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "boolean": {}
+    },
+    "name": "set_client_cert",
+    "required": true
+   },
+   {
+    "selector": {
+     "file": {
+      "accept": ".pem,.crt,.cer,.der,application/x-x509-user-cert"
+     }
+    },
+    "name": "client_cert",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "client_cert_file",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "file": {
+      "accept": ".pem,.key,.der,.pk8,application/pkcs8"
+     }
+    },
+    "name": "client_key",
+    "required": false,
+    "optional": true,
+    "secret": true
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "client_key_file",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "password",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "client_key_password",
+    "required": false,
+    "optional": true,
+    "secret": true
+   },
+   {
+    "selector": {
+     "select": {
+      "options": [
+       "off",
+       "auto",
+       "custom"
+      ],
+      "mode": "dropdown",
+      "translation_key": "set_ca_cert",
+      "multiple": false,
+      "custom_value": false,
+      "sort": false
+     }
+    },
+    "name": "set_ca_cert",
+    "required": true
+   },
+   {
+    "selector": {
+     "file": {
+      "accept": ".pem,.crt,.cer,.der,application/x-x509-ca-cert"
+     }
+    },
+    "name": "certificate",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "certificate_file",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "boolean": {}
+    },
+    "name": "tls_insecure",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "select": {
+      "options": [
+       {
+        "value": "tcp",
+        "label": "TCP"
+       },
+       {
+        "value": "websockets",
+        "label": "WebSocket"
+       }
+      ],
+      "mode": "dropdown",
+      "multiple": false,
+      "custom_value": false,
+      "sort": false
+     }
+    },
+    "name": "transport",
+    "required": true,
+    "default": "tcp"
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": false,
+      "multiple": false
+     }
+    },
+    "name": "ws_path",
+    "required": false,
+    "optional": true
+   },
+   {
+    "selector": {
+     "text": {
+      "type": "text",
+      "multiline": true,
+      "multiple": false
+     }
+    },
+    "name": "ws_headers",
+    "required": false,
+    "optional": true
+   }
+  ],
+  "expanded": false,
+  "name": "other_settings",
+  "required": true
+ }
+]

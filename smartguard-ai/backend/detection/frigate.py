@@ -375,7 +375,7 @@ class Frigate:
 
     # ------------------------------------------------------------ notícias
 
-    def receive(self, topic: str, payload: bytes) -> None:
+    def receive(self, topic: str, payload: bytes, _stored: bool = False) -> None:
         self._heard_at = time.monotonic()
         match topic.removeprefix(f"{PREFIX}/"):
             case "available":

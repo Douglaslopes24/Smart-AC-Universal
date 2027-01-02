@@ -16,6 +16,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.broker import Broker
+
 ROOT = Path(__file__).resolve().parent.parent
 CONTAINER_PREFIX = f"sgtest-{os.getpid()}"
 
@@ -81,6 +83,20 @@ def services() -> Iterator[dict[str, str]]:
     finally:
         for name in started:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+
+
+@pytest.fixture(scope="session")
+def broker(tmp_path_factory) -> Iterator[Broker]:
+    """O servidor MQTT de verdade, com a configuração do próprio projeto."""
+    if not shutil.which("docker"):
+        pytest.skip("Estes testes precisam de Docker")
+    found = Broker(f"{CONTAINER_PREFIX}-mqtt", tmp_path_factory.mktemp("mqtt"), _free_port(), _free_port())
+    try:
+        found.create()
+        _wait(found.ready)
+        yield found
+    finally:
+        found.remove()
 
 
 @pytest.fixture(scope="session")

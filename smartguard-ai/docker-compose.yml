@@ -50,6 +50,11 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "backend.api.app"]
+    environment:
+      <<: *env
+      # Para ligar o MQTT dentro do Home Assistant a pedido de quem administra. O painel não mostra esta senha.
+      SMARTGUARD_MQTT_HA_PASSWORD: ${MQTT_HA_PASSWORD:?Preencha MQTT_HA_PASSWORD no arquivo .env}
+      SMARTGUARD_MQTT_PUBLIC_PORT: ${SMARTGUARD_MQTT_PORT:-1883}
     volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro", "run:/run/smartguard"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=4)"]
@@ -133,10 +138,20 @@ services:
       retries: 3
       start_period: 20s
 
-  # Conversa com o Home Assistant da casa: lê os sensores físicos cadastrados no painel. Só ele recebe o token de acesso.
+  # A ligação com a casa: lê no Home Assistant os sensores físicos e publica por MQTT o que este sistema vê.
   integrations:
     <<: *backend
     command: ["python", "-m", "backend.workers", "integrations"]
+    environment:
+      <<: *env
+      SMARTGUARD_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+    # De onde sai a foto do último alerta.
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    # Ao desligar tudo, ele se despede antes de o servidor MQTT parar.
+    depends_on:
+      init: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      mqtt: { condition: service_started }
     healthcheck:
       test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "integrations"]
       interval: 30s

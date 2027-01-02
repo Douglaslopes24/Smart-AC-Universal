@@ -71,10 +71,13 @@ class MqttLink:
     async def run(
         self,
         topics: Iterable[str],
-        receive: Callable[[str, bytes], None],
+        receive: Callable[[str, bytes, bool], None],
         greet: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
-        """Fica conectado até ser cancelado. ``greet`` roda a cada conexão, depois das assinaturas."""
+        """Fica conectado até ser cancelado. ``greet`` roda a cada conexão, depois das assinaturas.
+
+        ``receive`` recebe o tópico, o conteúdo e se a mensagem já estava guardada no servidor MQTT.
+        """
         topics, failures = list(topics), 0
         context = await asyncio.to_thread(self.server.context)
         while True:
@@ -113,10 +116,11 @@ class MqttLink:
             tls_context=context,
         )
 
-    def _hand_over(self, receive: Callable[[str, bytes], None], message: aiomqtt.Message) -> None:
+    def _hand_over(self, receive: Callable[[str, bytes, bool], None], message: aiomqtt.Message) -> None:
         payload = message.payload
         try:
-            receive(message.topic.value, bytes(payload) if isinstance(payload, bytes | bytearray) else b"")
+            content = bytes(payload) if isinstance(payload, bytes | bytearray) else b""
+            receive(message.topic.value, content, message.retain)
         except Exception:
             # Uma mensagem estranha não pode derrubar a conexão das outras.
             logger.exception("Mensagem do MQTT recusada, tópico %s", message.topic.value)

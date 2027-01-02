@@ -303,10 +303,10 @@ async def test_the_link_comes_back_and_survives_a_bad_message(monkeypatch):
 
         async def _messages(self):
             for payload in (b"ruim", b"boa"):
-                yield SimpleNamespace(topic=SimpleNamespace(value="a/b"), payload=payload)
+                yield SimpleNamespace(topic=SimpleNamespace(value="a/b"), payload=payload, retain=False)
             await asyncio.sleep(60)
 
-    def receive(topic: str, payload: bytes) -> None:
+    def receive(topic: str, payload: bytes, _stored: bool) -> None:
         if payload == b"ruim":
             raise ValueError("não entendi")
         heard.append(f"{topic} {payload.decode()}")

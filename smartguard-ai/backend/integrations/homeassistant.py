@@ -9,7 +9,7 @@ import json
 import socket
 import ssl
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
 from typing import Any, Literal, Self
@@ -56,8 +56,16 @@ class Link:
     """Por onde falar com o Home Assistant."""
 
     address: str
-    token: str
+    token: str = field(repr=False)
     verify_tls: bool = True
+
+    def context(self) -> ssl.SSLContext | None:
+        if not self.address.startswith("https:"):
+            return None
+        context = ssl.create_default_context()
+        if not self.verify_tls:
+            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        return context
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,18 +174,13 @@ class HomeAssistant:
             self._socket = None
 
     async def _open(self) -> None:
-        secure = self.link.address.startswith("https:")
         url = "ws" + self.link.address.removeprefix("http") + "/api/websocket"
-        context = None
-        if secure:
-            context = ssl.create_default_context()
-            if not self.link.verify_tls:
-                context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
         try:
             # Ele está na rede local: um proxy configurado no servidor não faz parte do caminho.
             self._socket = await connect(
-                url, ssl=context, proxy=None, open_timeout=_OPEN_SECONDS, max_size=_MAX_MESSAGE, compression=None,
-                ping_interval=_PULSE_SECONDS, ping_timeout=_PULSE_SECONDS, close_timeout=_FAREWELL_SECONDS,
+                url, ssl=self.link.context(), proxy=None, open_timeout=_OPEN_SECONDS, max_size=_MAX_MESSAGE,
+                compression=None, ping_interval=_PULSE_SECONDS, ping_timeout=_PULSE_SECONDS,
+                close_timeout=_FAREWELL_SECONDS,
             )  # fmt: skip
             hello = await self._receive()
             if hello.get("type") != "auth_required":
@@ -193,6 +196,19 @@ class HomeAssistant:
         if answer.get("type") != "auth_ok":
             raise HomeAssistantError("O Home Assistant respondeu de um jeito que não conhecemos.")
         self.version = str(answer.get("ha_version") or hello.get("ha_version") or "") or None
+
+    async def ask(self, **command: Any) -> Any:
+        """Uma pergunta, e a resposta dela. Não se mistura com ``follow``, que passa a ouvir tudo."""
+        try:
+            number = await self._ask(**command)
+            async with asyncio.timeout(_ANSWER_SECONDS):
+                while (answer := await self._receive()).get("id") != number:
+                    pass
+        except (OSError, WebSocketException, TimeoutError, ValueError) as exc:
+            raise HomeAssistantError(explain(exc)) from exc
+        if not answer.get("success"):
+            raise HomeAssistantError("O Home Assistant não respondeu a esta pergunta com este token.")
+        return answer.get("result")
 
     async def follow(self) -> AsyncIterator[list[Entity] | Entity | str]:
         """Primeiro a lista completa. Depois, cada item que muda, ou o nome de um que deixou de existir."""

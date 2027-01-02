@@ -125,6 +125,20 @@ def setup_code(_: argparse.Namespace) -> int:
     return asyncio.run(_setup_code())
 
 
+def home_assistant(_: argparse.Namespace) -> int:
+    """A senha só aparece aqui, para quem tem acesso ao servidor. O painel não a mostra."""
+    settings = get_settings()
+    if settings.mqtt_ha_password is None:
+        print("Falta a senha MQTT_HA_PASSWORD no arquivo .env.", file=sys.stderr)
+        return 1
+    print("No Home Assistant: Configurações, Dispositivos e serviços, Adicionar integração, MQTT.")
+    print("Servidor: o endereço deste computador na rede")
+    print(f"Porta:    {settings.mqtt_public_port}")
+    print(f"Usuário:  {settings.mqtt_ha_user}")
+    print(f"Senha:    {settings.mqtt_ha_password.get_secret_value()}")
+    return 0
+
+
 def healthcheck(args: argparse.Namespace) -> int:
     """Usado pelo Docker para saber se um serviço de segundo plano está vivo."""
 
@@ -159,6 +173,10 @@ def main() -> int:
     admin.add_argument("username")
     admin.add_argument("full_name")
     admin.set_defaults(run=create_admin)
+
+    commands.add_parser(
+        "home-assistant", help="mostra como ligar o Home Assistant ao servidor MQTT, com a senha"
+    ).set_defaults(run=home_assistant)
 
     health = commands.add_parser("healthcheck", help="verifica se um serviço está ativo")
     health.add_argument("service")

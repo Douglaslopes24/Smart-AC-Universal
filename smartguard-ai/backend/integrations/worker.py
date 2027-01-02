@@ -1,7 +1,8 @@
 """Serviço ``integrations``: a ligação com outros sistemas da casa.
 
 Lê no Home Assistant os sensores físicos que a pessoa escolheu e conta ao serviço ``engine`` o que cada um marca.
-Se ele parar, as câmeras, a gravação e a análise de imagens continuam como estão.
+No outro sentido, publica por MQTT o que este sistema vê, para as automações da casa. Uma coisa não depende da
+outra. Se este serviço parar, as câmeras, a gravação e a análise de imagens continuam como estão.
 """
 
 import asyncio
@@ -30,6 +31,7 @@ from backend.integrations.homeassistant import (
     Link,
     TokenRefusedError,
 )
+from backend.integrations.publisher import REFRESH_SECONDS, Publisher
 from backend.integrations.state import FOUND_KEY, FRESH_SECONDS, STATUS_KEY
 from backend.workers.base import Worker
 
@@ -63,19 +65,25 @@ class IntegrationsWorker(Worker):
         self._status: dict[str, Any] = {"state": "off", "detail": None, "version": None, "since": utcnow()}
         self._told: dict[UUID, tuple[Any, ...]] = {}
         self._failures = 0
+        self.publisher = Publisher(settings, self.db, self.redis, self.bus)
 
     async def run(self) -> None:
+        publisher = self.publisher
         async with asyncio.TaskGroup() as group:
             group.create_task(self._listen())
             group.create_task(self.every(_RELOAD_SECONDS, self.follow, wake=self.wake, slowest=10))
             group.create_task(self.every(_REPEAT_SECONDS, self.repeat))
+            group.create_task(self.every(_REPEAT_SECONDS, publisher.follow, wake=publisher.changed))
+            group.create_task(self.every(REFRESH_SECONDS, publisher.refresh, wake=publisher.news, slowest=30))
 
     async def cleanup(self) -> None:
         await self._leave()
+        await self.publisher.leave()
 
     async def _listen(self) -> None:
         async for raw in self.bus.listen():
             message = json.loads(raw)
+            self.publisher.hear(message.get("type"), message.get("data") or {})
             match message.get("type"):
                 case "integration.changed" if message["data"].get("key") == KEY:
                     # Salvar de novo, mesmo sem mudar nada, é pedir outra tentativa.
