@@ -23,7 +23,7 @@ from backend.core.clock import utcnow
 from backend.core.process import ProcessTimeoutError, run
 from backend.database.models import Camera, Clip
 from backend.database.session import Database
-from backend.recorder import index, mpegts
+from backend.recorder import index, moments, mpegts
 from backend.recorder.files import AFTERWARDS, JOIN, Segment, clip_folder, cover
 from backend.recorder.storage import measure
 
@@ -161,29 +161,33 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-async def photograph(video: Path, folder: Path, offset: float, *, indexed: bool = True) -> bool:
+async def photograph(source: Path, folder: Path, offset: float | None = None, *, indexed: bool = True) -> bool:
     """Guarda em ``folder`` a foto e a miniatura do instante ``offset``, em segundos desde o começo do vídeo.
 
+    Sem ``offset``, a origem já é uma foto: o FFmpeg não sabe pular dentro dela, nem para o começo.
     Um MP4 tem índice. Em um pedaço da gravação, pular direto para o instante cairia no quadro-chave seguinte: é
     preciso passar por todas as imagens até ele.
     """
     names = ("photo.jpg", "thumb.jpg")
     # Trocadas de uma vez: quem está vendo a foto antiga não recebe metade da nova.
     photo, thumb = (folder / f"{uuid.uuid4().hex}.{name}" for name in names)
-    skip = ("-ss", f"{max(0, offset - 0.05):.3f}")
-    jump, walk = (skip, ()) if indexed else ((), skip)
+    skips = [()] if offset is None else [("-ss", start) for start in moments.starts(offset)]
     try:
-        code, _, err = await run(
-            "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *jump, "-i", str(video),
-            "-map", "0:v:0", *walk, "-frames:v", "1", "-q:v", "3", str(photo),
-            "-map", "0:v:0", *walk, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(thumb),
-            seconds=60,
-        )  # fmt: skip
-        if code == 0 and photo.exists() and thumb.exists():
-            photo.replace(folder / names[0])
-            thumb.replace(folder / names[1])
-            return True
-        logger.warning("Foto do clipe não foi feita: %s", err.strip())
+        for skip in skips:
+            jump, walk = (skip, ()) if indexed else ((), skip)
+            code, _, err = await run(
+                "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *jump, "-i", str(source),
+                "-map", "0:v:0", *walk, "-frames:v", "1", "-q:v", "3", str(photo),
+                "-map", "0:v:0", *walk, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(thumb),
+                seconds=60,
+            )  # fmt: skip
+            if code != 0:
+                break
+            if photo.exists() and thumb.exists():
+                photo.replace(folder / names[0])
+                thumb.replace(folder / names[1])
+                return True
+        logger.warning("Foto do clipe não foi feita: %s", err.strip() or "não há imagem neste instante")
         return False
     finally:
         photo.unlink(missing_ok=True)

@@ -1,7 +1,7 @@
 """Onde cada arquivo fica no disco.
 
     recordings/<câmera>/<AAAA-MM-DD>/<HH>/<HHMMSSmmm>-<duração em ms>.ts
-    recordings/.open/<processo>/<câmera>/<AAAAMMDDTHHMMSSZ>.ts
+    recordings/.open/<processo>/<câmera>_<captura>/<AAAAMMDDTHHMMSSZ>.ts
     clips/<AAAA-MM-DD>/<identificador>/{video.mp4, photo.jpg, thumb.jpg}
 
 O nome do arquivo traz o início e a duração, então o índice do banco pode ser refeito só com a lista de arquivos.
@@ -14,6 +14,8 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
+
+from backend.core.ids import uuid7
 
 RECORDINGS = "recordings"
 CLIPS = "clips"
@@ -33,6 +35,17 @@ JOIN = timedelta(milliseconds=500)
 def from_seconds(epoch: float) -> datetime:
     """Horário com precisão de milésimo, a mesma do nome do arquivo."""
     return _EPOCH + timedelta(milliseconds=round(epoch * 1000))
+
+
+def open_folder(camera_id: uuid.UUID) -> str:
+    """Nome da pasta de uma captura. Ao trocar de endereço, a anterior ainda fecha o último pedaço na dela."""
+    return f"{camera_id}_{uuid7().hex[-8:]}"
+
+
+def open_pieces(data_dir: Path, camera_id: uuid.UUID) -> list[Path]:
+    """O que está sendo gravado agora, do mais novo para o mais antigo."""
+    files = (data_dir / RECORDINGS / OPEN).glob(f"*/{camera_id}_*/*.ts")
+    return sorted(files, key=lambda file: file.name, reverse=True)
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,6 +14,7 @@ from backend.cameras.media import CameraUnreachableError
 from backend.core.process import ProcessTimeoutError, run
 from backend.database.models import BehaviorEvent, Clip, ObjectTrack
 from backend.notifications.delivery import Video
+from backend.recorder import moments
 from backend.recorder.files import AFTERWARDS, SAME_MOMENT, clip_folder
 from backend.tracking.files import photo_path
 
@@ -258,10 +259,13 @@ async def _ffmpeg(*args: str, seconds: float) -> tuple[int, bytes, str]:
 
 async def _still(video: Path, target: Path, at: float, *, indexed: bool = True) -> bool:
     """Em um pedaço da gravação, sem índice, é preciso passar por todas as imagens até o instante."""
-    skip, source = ("-ss", f"{max(0, at - 0.05):.3f}"), ("-i", str(video))
-    steps = (*skip, *source) if indexed else (*source, *skip)
-    code, _, _ = await _ffmpeg(*steps, "-frames:v", "1", "-q:v", "3", str(target), seconds=30)
-    return code == 0
+    source = ("-i", str(video))
+    for start in moments.starts(at):
+        steps = ("-ss", start, *source) if indexed else (*source, "-ss", start)
+        code, _, _ = await _ffmpeg(*steps, "-frames:v", "1", "-q:v", "3", str(target), seconds=30)
+        if code != 0 or await asyncio.to_thread(target.exists):
+            return code == 0
+    return False
 
 
 async def _cover(source: Path, target: Path) -> bool:

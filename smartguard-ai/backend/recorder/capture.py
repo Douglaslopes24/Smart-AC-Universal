@@ -20,7 +20,7 @@ from typing import Any
 from backend.core.clock import utcnow
 from backend.core.ids import uuid7
 from backend.recorder import mpegts
-from backend.recorder.files import OPEN, RECORDINGS, Segment, from_seconds
+from backend.recorder.files import OPEN, RECORDINGS, Segment, from_seconds, open_folder
 
 logger = logging.getLogger(__name__)
 
@@ -193,8 +193,7 @@ class Capture:
     ) -> None:
         self.plan = plan
         self.name = name
-        # Pasta só desta captura: ao trocar de endereço, a anterior ainda está fechando o último pedaço.
-        self.folder = folder.path / f"{plan.camera_id}_{uuid7().hex[-8:]}"
+        self.folder = folder.path / open_folder(plan.camera_id)
         self.data_dir = folder.data_dir
         self.deliver = deliver
         self.seconds = seconds

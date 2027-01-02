@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from backend.recorder.capture import seal
-from backend.recorder.files import Segment
+from backend.recorder.files import Segment, open_folder
 from backend.recorder.mpegts import WRAP_SECONDS
 
 FPS = 10
@@ -47,7 +47,8 @@ def record(
 
 def reopen(data_dir: Path, segment: Segment) -> Path:
     """O pedaço volta a ser o que o gravador ainda está escrevendo."""
-    target = data_dir / "recordings" / ".open" / "gravador" / str(segment.camera_id) / "20270101T000000Z.ts"
+    folder = open_folder(segment.camera_id)
+    target = data_dir / "recordings" / ".open" / "gravador" / folder / "20270101T000000Z.ts"
     target.parent.mkdir(parents=True, exist_ok=True)
     return (data_dir / segment.path).rename(target)
 

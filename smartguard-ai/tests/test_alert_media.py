@@ -155,6 +155,17 @@ async def test_a_moment_of_a_video_not_ready_comes_out_of_the_recording(desk, fo
     assert await desk.scene(happened(clip.camera_id, clip.occurred_at, box=BOX), clip) is None
 
 
+async def test_the_last_instant_of_a_recording_has_a_picture_too(desk, tmp_path):
+    (segment,) = record(tmp_path, uuid7(), START, 4, each=4)
+    event = happened(segment.camera_id, START + timedelta(seconds=3.98), box=None)
+
+    async def find(_, moment):
+        return tmp_path / segment.path, (moment - START).total_seconds()
+
+    desk.find = find
+    assert abs(brightness(await desk.scene(event, None)) - brightness_at(3.98)) <= 4
+
+
 async def test_without_the_moment_the_place_and_the_person_go_together(desk, footage, tmp_path):
     at, camera, asked = START + timedelta(seconds=8), uuid7(), []
     track = ObjectTrack(id=uuid7(), camera_id=camera, started_at=at, photo=True)

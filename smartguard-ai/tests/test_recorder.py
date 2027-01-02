@@ -26,7 +26,16 @@ from backend.recorder.capture import (
     rtsp_input,
 )  # fmt: skip
 from backend.recorder.clips import arrange, gaps, offset_of
-from backend.recorder.files import Segment, cover, days_on_disk, from_seconds, parse, scan_day, spans
+from backend.recorder.files import (
+    Segment,
+    cover,
+    days_on_disk,
+    from_seconds,
+    open_pieces,
+    parse,
+    scan_day,
+    spans,
+)
 from backend.recorder.policy import EVENT_BUFFER, CameraRecording, RecordingSettings, effective
 from backend.recorder.storage import purgeable
 from backend.recorder.timeline import day_bounds, hls
@@ -305,6 +314,10 @@ async def test_records_without_gaps_and_closes_the_last_piece(tmp_path):
     await asyncio.sleep(6.5)
     capture.refresh()
     assert capture.public()["state"] == "recording"
+    # A foto de um acontecimento sai do arquivo que ainda está sendo escrito: ele precisa ser achado só pela câmera.
+    (writing, *_) = open_pieces(tmp_path, CAMERA)
+    assert writing.parent == capture.folder
+    assert open_pieces(tmp_path, uuid.uuid4()) == []
     await capture.stop()
     ended = time.time()
     folder.close()

@@ -87,6 +87,6 @@ class Glance:
         try:
             # Quem estava em cena já pode ter mudado de lugar: não serve para apontar ninguém.
             (folder / AFTERWARDS).touch()
-            return await photograph(source, folder, 0)
+            return await photograph(source, folder)
         finally:
             source.unlink(missing_ok=True)

@@ -9,6 +9,7 @@ import pytest
 
 from backend.database.models import Camera, Clip
 from backend.recorder import clips, glance, moments
+from backend.recorder.files import open_folder
 from backend.recorder.glance import Glance
 from backend.recorder.index import insert
 from tests.media import brightness, brightness_at, record, reopen
@@ -98,13 +99,27 @@ async def test_a_moment_already_filed_is_found_in_the_index(app, admin, settings
     assert abs(brightness(tmp_path / "p.jpg") - brightness_at(5)) <= 2.5
 
 
+@pytest.mark.parametrize("before", [0.02, 0.09, 0.3])
+async def test_the_last_picture_of_a_file_lasts_until_the_next_one(app, admin, settings, tmp_path, quick, before):
+    """O instante pode cair depois do último quadro do arquivo: vale a imagem que estava na tela."""
+    camera_id, start = uuid.UUID(str(await add_camera(admin))), ago(seconds=20)
+    async with app.state.db.session() as session:
+        await insert(session, record(settings.data_dir, camera_id, start, 4, each=4))
+    clip = await order(app, camera_id, start + timedelta(seconds=4 - before))
+    assert await Glance(app.state.db, app.state.bus, settings.data_dir, nothing).look(clip.id)
+    (tmp_path / "p.jpg").write_bytes((await admin.get(f"/api/v1/clips/{clip.id}/photo.jpg")).content)
+    assert abs(brightness(tmp_path / "p.jpg") - brightness_at(4 - before)) <= 4
+
+
 async def test_without_a_recording_the_camera_is_asked(app, admin, settings, tmp_path, quick):
     camera_id = uuid.UUID(str(await add_camera(admin)))
     clip = await order(app, camera_id, ago(seconds=1))
     asked = []
     picture = tmp_path / "agora.jpg"
-    frame = ("-f", "lavfi", "-i", "color=gray:s=640x360", "-frames:v", "1", str(picture))
+    # Do tamanho de uma foto de verdade: com poucos bytes, o FFmpeg aceita o que recusaria em uma maior.
+    frame = ("-f", "lavfi", "-i", "testsrc2=s=1280x720,noise=alls=20", "-frames:v", "1", "-q:v", "4", str(picture))
     await (await asyncio.create_subprocess_exec("ffmpeg", "-v", "error", *frame)).wait()
+    assert picture.stat().st_size > 50_000
 
     async def now(camera: uuid.UUID) -> bytes:
         asked.append(camera)
@@ -118,7 +133,7 @@ async def test_without_a_recording_the_camera_is_asked(app, admin, settings, tmp
 async def test_what_has_no_photo_is_left_for_later(app, admin, settings, quick):
     camera_id = uuid.UUID(str(await add_camera(admin)))
     # Um arquivo sem nada dentro, como o de um gravador que acabou de começar.
-    empty = settings.data_dir / "recordings" / ".open" / "gravador" / str(camera_id) / "20270101T000000Z.ts"
+    empty = settings.data_dir / "recordings" / ".open" / "gravador" / open_folder(camera_id) / "20270101T000000Z.ts"
     empty.parent.mkdir(parents=True)
     empty.touch()
     quiet = Glance(app.state.db, app.state.bus, settings.data_dir, nothing)
