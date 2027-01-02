@@ -64,7 +64,7 @@ test('conecta o robô, explica o token errado e diz que é um ambiente de testes
     const token = page.getByLabel('Token', { exact: true })
     await token.fill('123')
     await page.getByRole('button', { name: 'Conectar', exact: true }).click()
-    await page.getByText(/Copie inteiro|token não parece/i).first().waitFor()
+    await page.getByText(/O token tem um número, dois-pontos/).waitFor()
     await token.fill(`${TOKEN}x`)
     await page.getByRole('button', { name: 'Conectar', exact: true }).click()
     await page.getByText(/O Telegram recusou o token/).waitFor()

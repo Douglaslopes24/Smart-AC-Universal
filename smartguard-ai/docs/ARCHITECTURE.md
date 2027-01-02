@@ -224,6 +224,21 @@ Um incidente é **o que acontece em um lugar, em um período, sobre um assunto**
 
 O prazo de guarda acompanha a conclusão. Crítico ou confirmado: incidente, acontecimentos e vídeos ficam por 365 dias. Descartado: voltam ao prazo comum, a não ser que o vídeo também sirva a outro incidente guardado.
 
+### 6.14 Como um alerta chega ao celular
+O `notifier` decide, escreve e envia. Nenhum outro serviço fala com o Telegram ou com o WhatsApp.
+
+1. **A fila fica no banco**, com uma linha por pessoa e por assunto. O par (pessoa, assunto) é único: processar de novo a mesma novidade não cria outra mensagem.
+2. **Uma mensagem por incidente.** O aviso espera 6 segundos para juntar o que acontece junto. Um incidente crítico não espera. Há outra mensagem só se o nível subir, ou de tempos em tempos enquanto continuar e ninguém tiver conferido.
+3. **A foto vai primeiro** e o vídeo vai depois, como resposta à mesma mensagem. Ninguém espera um vídeo ficar pronto para saber do alerta. Foto ou vídeo com defeito não impede o aviso.
+4. **O texto nasce na hora do envio.** Uma mensagem que esperou a internet voltar sai com a situação atual, e não com a de uma hora atrás.
+5. **Falta de internet não conta como tentativa.** A fila espera, e um grupo de avisos antigos vira um resumo. Recusa de verdade é repetida com espera de 5 segundos a 30 minutos, por até 24 horas. Depois disso a mensagem aparece no painel como não enviada, com o motivo.
+6. **Cada pessoa é um problema à parte.** Quem bloqueou o robô não atrasa os outros.
+7. **Nada precisa ser aberto na internet.** O robô do Telegram busca as respostas, em vez de recebê-las. O preço disso é o WhatsApp: a confirmação de entrega dele só vem por um endereço público, que este sistema não tem. Por isso o painel diz "aceita pelo WhatsApp", e nunca "entregue".
+
+Uma queda no instante exato entre o envio e a anotação pode repetir uma mensagem. A escolha foi repetir, e não perder.
+
+**Quem pode responder.** Os botões do Telegram só valem para quem está cadastrado, pode responder e recebeu aquele incidente. A conferência feita pelo celular entra no histórico com o nome da pessoa. Um desconhecido que escreve para o robô não recebe nem o nome do local.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |
@@ -233,7 +248,7 @@ O prazo de guarda acompanha a conclusão. Crítico ou confirmado: incidente, aco
 | Percepção | `tracks` (quem passou, com trajeto), `track_hours` (contagem por hora, sem imagens) |
 | Decisão | `behavior_events`, `zone_visits` (quem esteve em cada zona), `incidents` (com a explicação e a conferência), `risk_history` (cada mudança da nota). Os pesos ficam em `settings` e o ajuste da câmera em `cameras` |
 | Evidência | `recordings`, `recording_locks`, `clips`, `storage_purges` |
-| Comunicação | `notification_rules`, `notifications`, `integrations` |
+| Comunicação | `recipients` (quem recebe, o quê e quando), `notifications` (fila e registro dos envios), `integrations` (contas, com a senha criptografada), `sensors` |
 | Operação | `system_logs`, `camera_status_history` |
 
 Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre em UTC com fuso, coordenadas normalizadas de 0 a 1 para que as zonas sobrevivam a uma troca de resolução.
@@ -249,6 +264,11 @@ Regras gerais: identificadores UUIDv7 (ordenáveis por tempo), horários sempre 
 | `sg:vision:engine` | chave com validade | Modelo, equipamento, capacidade em uso e situação do Frigate |
 | `sg:vision:ground` | hash | O que cada câmera aprendeu sobre o tamanho das pessoas |
 | `sg:engine:state` | hash com validade | Até onde o `engine` leu e o que ele lembra de quem está em cena. Vence em duas horas |
+| `sg:environment` | stream | Onde cada câmera vê sinal de fogo, fumaça e água, e o que os sensores físicos dizem |
+| `sg:sensors` | hash | Último valor de cada sensor físico |
+| `sg:integration:<nome>` | chave com validade | Situação do Home Assistant, do Telegram e do WhatsApp |
+| `sg:telegram:chats` | hash com validade | Conversas que escreveram ao robô e ainda não foram cadastradas. Vence em 24 horas |
+| `sg:notifier:*` | chaves | O que já foi avisado sobre câmeras, disco e serviços, e a última hora em que o servidor estava de pé |
 | `sg:recorder` | hash | Situação da gravação de cada câmera, com a mesma regra de validade |
 | `sg:storage` | chave com validade | Ocupação do disco e motivo do aviso |
 | `sg:heartbeat:<serviço>` | chave com validade | Sinal de vida de cada processo |
@@ -278,7 +298,10 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 | Frigate cai | As câmeras dele ficam sem análise, com aviso. As outras não são afetadas |
 | Redis reinicia | Processos reconectam. Avisos em trânsito podem se perder, incidentes gravados não |
 | PostgreSQL reinicia | Gravação segue em disco, sem perda. O índice é atualizado na volta e conferido com os arquivos uma vez por dia |
-| Internet cai | Notificações ficam na fila e saem quando a conexão volta |
+| Internet cai | Alertas ficam na fila, sem gastar tentativas, e saem quando a conexão volta. Muitos atrasados viram um resumo |
+| `notifier` cai | A fila está no banco. Na volta, ele termina o que estava no meio e avisa o que aconteceu enquanto isso |
+| Token recusado ou robô bloqueado | O painel diz o que houve e o que fazer. Os outros canais e as outras pessoas continuam recebendo |
+| Home Assistant cai | O painel avisa, a ligação é refeita sozinha e os sensores são relidos na volta. Fogo, fumaça e água pelas câmeras não dependem dele |
 | Disco enche | Aviso em 85%, limpeza das gravações mais antigas não protegidas em 95% (seção 6.10) |
 | Energia cai | Segmentos `.ts` já escritos continuam legíveis. Tudo sobe sozinho com o servidor |
 
@@ -291,6 +314,7 @@ Tópicos MQTT publicados: `smartguard/system/status`, `smartguard/cameras/<id>/s
 - Os acontecimentos vencem em 180 dias, ou no prazo escolhido. Os de um incidente crítico ou confirmado ficam por 365 dias, também ajustáveis. O registro de quem esteve em cada zona vence junto com as passagens.
 - Retenção configurável por câmera, com exclusão automática.
 - Máscara de áreas privadas, controle de acesso por perfil e registro de quem viu ou exportou gravações.
+- **Os alertas levam imagens para fora do local.** Foto e vídeo passam pelos servidores do Telegram ou da Meta, e ficam nos celulares de quem recebe. Cada pessoa pode ser cadastrada para receber só o texto. Apagar a gravação no painel não apaga o que já foi enviado.
 - A detecção visual de fogo, fumaça e água **não substitui** detectores certificados.
 
 ## 12. Estrutura de pastas

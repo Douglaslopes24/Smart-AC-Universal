@@ -22,8 +22,8 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | 4 | Detecção e rastreamento | **Concluída com vídeo real de vigilância, sem placa de vídeo** |
 | 5 | Zonas inteligentes e comportamento | **Concluída, menos a manipulação de portas e fechaduras** |
 | 6 | Fogo, fumaça e água | Pendente |
-| 7 | Motor de risco e incidentes | Pendente |
-| 8 | Telegram e WhatsApp | Pendente |
+| 7 | Motor de risco e incidentes | **Concluída com vídeo simulado, menos o peso da manipulação de portas** |
+| 8 | Telegram e WhatsApp | **Concluída com servidores de teste, falta uma conta real** |
 | 9 | Dashboard e interface completa | Pendente |
 | 10 | Home Assistant | Pendente |
 | 11 | Segurança, otimização e instalador | Pendente |
@@ -183,3 +183,53 @@ Testes: 756 no backend (9 deles com o modelo real), 113 no painel, 30 de ponta a
 - **Velocidade e distância são estimativas** e só ficam boas depois que a câmera viu algumas pessoas de corpo inteiro.
 - **Escalada** só é procurada em câmeras baixas ou pouco inclinadas, até cerca de 5 metros de altura, depois que elas aprendem o tamanho das pessoas. Desligue onde houver escada ou rampa que sobe em direção à câmera.
 - Objetos confundidos com pessoas pelo detector, como uma placa na calçada, também geram acontecimentos. Use uma zona ignorada.
+
+## Fase 7: motor de risco e incidentes
+
+Provas feitas com acontecimentos criados para os testes, com a fila real do motor e com câmeras simuladas. **Falta validar com câmeras físicas** se os pesos iniciais combinam com a rotina do local. Por isso todos podem ser mudados no painel.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Nota de 0 a 100 e os quatro níveis | Testado | Cada tipo de acontecimento tem peso, e os limites 25, 50 e 75 são conferidos um a um |
+| Explicação de cada nota | Testado | As linhas somam exatamente a nota, inclusive nos limites de 0 e 100 |
+| O mesmo evento nunca soma duas vezes | Testado | Serviço morto em 3 pontos do trabalho e mensagens relidas: a nota não muda |
+| Correlação por pessoa, câmera, ambiente e horário | Testado | Casos que se juntam e casos que não podem se juntar |
+| Câmera e sensor no mesmo incidente | Testado | Fumaça na câmera e detector do mesmo ambiente viram um incidente só |
+| Pesos, horários e ajuste por câmera pelo painel | Testado | Valem para o próximo acontecimento, sem reiniciar |
+| Histórico da nota | Testado | Cada mudança com o horário e o motivo |
+| Conferência por uma pessoa | Testado | Aconteceu, era normal ou engano, com nome e hora. 24 conferências ao mesmo tempo que o motor, sem travar |
+| Guarda mais longa do que é importante | Testado | Crítico ou confirmado: 365 dias para o incidente e os vídeos. Um vídeo dividido com outro incidente importante fica |
+| Um aviso por incidente no painel | Testado | Toca de novo só se o nível subir |
+| Circulação por várias câmeras | Simulado | Segue por exclusão quem está sozinho, sem comparar rosto nem roupa. **Só foi testada com trajetos calculados** |
+| Peso da manipulação de porta ou fechadura | **Pendente** | Depende do reconhecimento desse gesto, que ainda não existe (fase 5) |
+
+### Limites conhecidos
+
+- **Os pesos iniciais são um ponto de partida**, e não uma medida de perigo. Confira os incidentes da primeira semana e ajuste o que avisa demais.
+- **Com mais de uma pessoa por perto, o caminho entre câmeras não é ligado.** O sistema prefere não dizer nada a confundir duas pessoas.
+- Um incidente com muitas pessoas mostra a conta da pessoa de maior nota, e não a soma de todas.
+
+## Fase 8: Telegram e WhatsApp
+
+Os dois canais falam com as contas oficiais. **Não havia conta nem acesso ao Telegram e à Meta neste ambiente**, então todas as provas usam dois servidores locais que imitam os oficiais, com as mesmas recusas e os mesmos limites. O painel e as próprias mensagens dizem "ambiente de testes" sempre que isso acontece.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Robô do Telegram configurado pelo painel | Simulado | Token guardado com criptografia e nunca devolvido ao navegador |
+| Cadastro lendo um código no celular | Simulado | A pessoa ou o grupo aparece no painel assim que toca em Iniciar |
+| Mensagem com foto e depois o vídeo | Simulado | A pessoa aparece contornada na foto. Vídeo convertido para abrir em qualquer celular |
+| Botões: aconteceu, era normal, foi engano e silenciar | Simulado | A resposta entra no histórico com o nome, e todas as conversas mostram a conclusão. Botão falsificado é recusado |
+| WhatsApp Business Cloud API | Simulado | Número, conta, foto, vídeo, modelos criados e usados depois de aprovados |
+| Escolha por pessoa | Testado | Nível, tipos, câmeras, horários, avisos do sistema, foto e vídeo |
+| Fila, novas tentativas e nenhuma duplicada | Simulado | Internet cortada, serviço morto no meio do envio, limite do Telegram, pessoa que bloqueou o robô |
+| Resumo depois de horas sem internet | Simulado | Mais de 3 alertas com mais de 30 minutos viram uma mensagem |
+| Avisos de câmera sem imagem, disco, serviços e queda de energia | Testado | Câmeras que caem juntas geram uma mensagem só |
+| Registro dos envios, com o motivo das falhas | Testado | Página Alertas, com filtro e "tentar de novo" |
+| Confirmação de entrega no WhatsApp | **Não existe** | Só chega por um endereço público na internet, que este sistema não abre. O painel diz "aceita pelo WhatsApp" |
+
+### Limites conhecidos
+
+- **Uma queda no instante exato entre enviar e anotar pode repetir uma mensagem.** Nunca perde.
+- **No WhatsApp, quem nunca escreveu para o número só recebe modelos aprovados pela Meta.** O painel cria os modelos e acompanha a aprovação. A Meta cobra pelas mensagens.
+- **Os alertas dependem da internet.** Sem ela, o painel na rede local continua avisando.
+- A foto e o vídeo saem do local e passam pelos servidores do Telegram ou da Meta.

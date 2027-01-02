@@ -268,7 +268,7 @@ Cada alerta traz botões: **Aconteceu de verdade**, **Era algo normal**, **Foi e
 
 ### WhatsApp
 
-Usa a API oficial da Meta, com um número só para os alertas. Não é o aplicativo do seu celular, e o número não pode estar em uso nele.
+Usa a API oficial da Meta, com um número só para os alertas. Não é o aplicativo do seu celular: use de preferência um número que não esteja em uso nele.
 
 1. Em [developers.facebook.com](https://developers.facebook.com/), crie um aplicativo para empresas e acrescente o **WhatsApp** a ele.
 2. No aplicativo, abra **WhatsApp, Configuração da API**. Anote a **identificação do número de telefone** e a **identificação da conta do WhatsApp Business**. São números compridos, e nenhum deles é o telefone.
