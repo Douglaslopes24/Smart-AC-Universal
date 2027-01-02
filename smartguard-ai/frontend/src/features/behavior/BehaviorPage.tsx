@@ -1,9 +1,10 @@
-import { TriangleAlert } from 'lucide-react'
+import { TriangleAlert, X } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { Button, Empty, LoadError, Loading, Notice, Panel, SelectField } from '@/components/ui'
 import { levels, LEVELS, useBehaviorRules, useEvents } from '@/lib/behavior'
 import { useCameras } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
+import { daysRange, daysText } from '@/features/analysis/spans'
 import { useNow } from '@/lib/use-now'
 import { useZones } from '@/lib/zones'
 import { dayBounds, dayOf, shiftDay } from '@/lib/zoned'
@@ -31,6 +32,9 @@ export function BehaviorPage() {
   const text = (key: string) => params.get(key) ?? ''
   const span = spans.find((item) => item.value === text('periodo')) ?? spans[0]!
   const [camera, zone, level, rule, open] = [text('camera'), text('zona'), text('nivel'), text('tipo'), text('evento')]
+  // Quem vem da página de padrões já chega com os dias escolhidos. Eles valem mais do que o período.
+  const [first, last] = [text('de'), text('ate')]
+  const days = [first, last].every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)) && first <= last ? daysRange(first, last) : undefined
   const zones = useZones(camera || undefined)
   const change = (values: Record<string, string>) =>
     setParams(
@@ -45,7 +49,12 @@ export function BehaviorPage() {
     zone_id: zone,
     level,
     rule,
-    since: span.days ? new Date(dayBounds(shiftDay(dayOf(now), 1 - span.days))[0]).toISOString() : undefined,
+    since: days
+      ? new Date(days.from).toISOString()
+      : span.days
+        ? new Date(dayBounds(shiftDay(dayOf(now), 1 - span.days))[0]).toISOString()
+        : undefined,
+    until: days && new Date(days.to).toISOString(),
   })
   const filtered = Boolean(camera || zone || level || rule)
   return (
@@ -59,14 +68,19 @@ export function BehaviorPage() {
             <button
               key={value}
               type="button"
-              aria-pressed={span.value === value}
-              onClick={() => change({ periodo: value })}
-              className={cx('min-h-10 rounded-[6px] px-3 text-sm font-medium', span.value === value ? 'bg-lens-wash text-ink' : 'text-soft hover:text-ink')}
+              aria-pressed={!days && span.value === value}
+              onClick={() => change({ periodo: value, de: '', ate: '' })}
+              className={cx('min-h-10 rounded-[6px] px-3 text-sm font-medium', !days && span.value === value ? 'bg-lens-wash text-ink' : 'text-soft hover:text-ink')}
             >
               {label}
             </button>
           ))}
         </div>
+        {days && (
+          <Button icon={X} onClick={() => change({ de: '', ate: '' })} aria-label={`Tirar o filtro de ${daysText(first, last)}`}>
+            {daysText(first, last)}
+          </Button>
+        )}
         <SelectField label="Câmera" value={camera} onChange={(event) => change({ camera: event.target.value, zona: '' })} className="w-full sm:w-52">
           <option value="">Todas</option>
           {cameras.data?.map((item) => (
@@ -116,7 +130,7 @@ export function BehaviorPage() {
         ) : list.items.length === 0 ? (
           <Empty
             icon={TriangleAlert}
-            title={filtered ? 'Nada com esses filtros' : span.days === 1 ? 'Nada aconteceu hoje' : 'Nada aconteceu neste período'}
+            title={filtered ? 'Nada com esses filtros' : !days && span.days === 1 ? 'Nada aconteceu hoje' : 'Nada aconteceu neste período'}
           >
             {filtered
               ? 'Troque os filtros para ver outros acontecimentos.'

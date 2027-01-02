@@ -21,7 +21,8 @@ export function TabbedPages({ title, pages }: { title: string; pages: { to: stri
                 )
               }
             >
-              <Icon aria-hidden className="size-4" />
+              {/* No celular o nome basta. Com o desenho, a última aba ficaria fora da tela. */}
+              <Icon aria-hidden className="size-4 max-sm:hidden" />
               {label}
             </NavLink>
           ))}

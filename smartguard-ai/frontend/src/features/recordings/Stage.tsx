@@ -18,6 +18,7 @@ import {
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, IconButton, useToast } from '@/components/ui'
+import { FullscreenNotices } from '@/layout/Notices'
 import { cx } from '@/lib/cx'
 import { number, shortDate, timeWithSeconds } from '@/lib/format'
 import { useFullscreen } from '@/lib/fullscreen'
@@ -87,6 +88,7 @@ export function Stage({
 
   return (
     <div ref={box} className={cx(fullscreen.active && 'flex h-dvh flex-col bg-bg')}>
+      {fullscreen.active && <FullscreenNotices />}
       <div
         tabIndex={0}
         role="group"

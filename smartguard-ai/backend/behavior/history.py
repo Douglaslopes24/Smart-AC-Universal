@@ -4,10 +4,12 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import Float, Integer, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.behavior.catalog import REPEATING
 from backend.behavior.text import title
 from backend.database.models import BehaviorEvent, Zone, ZoneVisit
 from backend.risk_engine.levels import LEVELS, Level
@@ -48,6 +50,21 @@ class Crossed:
     entered_at: datetime
     left_at: datetime
     side: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Repeat:
+    """Idas e vindas de um mesmo tipo em um mesmo lugar."""
+
+    camera_id: uuid.UUID | None
+    camera_name: str | None
+    zone_id: uuid.UUID | None
+    zone_name: str | None
+    rule: str
+    events: int
+    # Maior número de passagens de uma só vez, e segundos entre uma passagem e outra, quando a regra mede isso.
+    most: int | None
+    interval: float | None
 
 
 async def page(
@@ -145,3 +162,49 @@ async def zones_of(session: AsyncSession, track_id: uuid.UUID) -> list[Crossed]:
 async def of_track(session: AsyncSession, track_id: uuid.UUID) -> list[BehaviorEvent]:
     query = select(BehaviorEvent).where(BehaviorEvent.track_id == track_id).order_by(BehaviorEvent.occurred_at)
     return [*await session.scalars(query)]
+
+
+async def repeats(
+    session: AsyncSession,
+    *,
+    since: datetime,
+    until: datetime,
+    by: Literal["hour", "day"],
+    zone: str,
+    camera_id: uuid.UUID | None,
+) -> tuple[list[tuple[datetime, int]], list[Repeat]]:
+    """Quem voltou ao mesmo lugar: quantas vezes por hora ou por dia, e onde."""
+    event = BehaviorEvent
+    chosen = [event.rule.in_(REPEATING), event.occurred_at >= since, event.occurred_at < until]
+    if camera_id:
+        chosen.append(event.camera_id == camera_id)
+    start = func.date_trunc(by, event.occurred_at, zone)
+    times = await session.execute(select(start, func.count()).where(*chosen).group_by(start).order_by(start))
+    place = (event.camera_id, event.zone_id, event.rule)
+    rows = await session.execute(
+        select(
+            *place, func.max(event.camera_name), func.max(event.zone_name), func.count(),
+            func.max(cast(event.details["count"].astext, Integer)),
+            func.avg(cast(event.details["interval"].astext, Float)),
+        )
+        .where(*chosen).group_by(*place).order_by(func.count().desc(), event.rule)
+    )  # fmt: skip
+    return [(at, count) for at, count in times], [
+        Repeat(camera, name, zone_id, zone_name, rule, count, most, round(interval, 1) if interval else None)
+        for camera, zone_id, rule, name, zone_name, count, most, interval in rows
+    ]
+
+
+async def levels_by_camera(
+    session: AsyncSession, since: datetime, until: datetime
+) -> dict[uuid.UUID, dict[str, int]]:
+    event = BehaviorEvent
+    rows = await session.execute(
+        select(event.camera_id, event.level, func.count())
+        .where(event.occurred_at >= since, event.occurred_at < until, event.camera_id.is_not(None))
+        .group_by(event.camera_id, event.level)
+    )  # fmt: skip
+    found: dict[uuid.UUID, dict[str, int]] = {}
+    for camera_id, level, count in rows:
+        found.setdefault(camera_id, {})[level] = count
+    return found

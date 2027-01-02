@@ -26,6 +26,9 @@ class Behavior:
     confirmed: str = ""
 
 
+# Idas e vindas: os comportamentos da página de padrões.
+REPEATING = ("repeated", "approaches", "pacing", "roaming", "touring")
+
 BEHAVIORS: dict[str, Behavior] = {
     item.key: item
     for item in (

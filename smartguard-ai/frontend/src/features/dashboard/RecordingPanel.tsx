@@ -1,11 +1,10 @@
 import { Link } from 'react-router-dom'
-import { Notice, Panel } from '@/components/ui'
+import { Panel } from '@/components/ui'
 import { useCameras } from '@/lib/cameras'
 import { bytes, dayCount } from '@/lib/format'
 import { countRecording, useRecordingStatus, useStorage } from '@/lib/recordings'
 import { useCan } from '@/lib/session'
 import { RecordingLabel } from '../recordings/RecordingLabel'
-import { storageMessages } from '../settings/storage-messages'
 
 /** Resumo da gravação: quem está gravando e quanto tempo de imagem cabe no disco. */
 export function RecordingPanel() {
@@ -33,13 +32,6 @@ export function RecordingPanel() {
         )
       }
     >
-      {disk?.code && (
-        <div className="mb-4">
-          <Notice tone={disk.level === 'critical' ? 'critical' : 'attention'} title={storageMessages[disk.code].title}>
-            {storageMessages[disk.code].text}
-          </Notice>
-        </div>
-      )}
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {cells.map(([label, value]) => (
           <div key={label}>

@@ -1,13 +1,16 @@
 import { Cctv, Maximize, Minimize } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Empty, LoadError, Loading, PageHeader, Status } from '@/components/ui'
+import { Button, Empty, LoadError, Loading, PageHeader, Status, toneIcon, toneText } from '@/components/ui'
+import { FullscreenNotices } from '@/layout/Notices'
+import { levels, LEVELS } from '@/lib/behavior'
 import { countByState, groupCameras, useCameras, useEnvironments } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
 import { describeCounts, groups, sumGroup, useDetection } from '@/lib/detection'
 import { useFullscreen } from '@/lib/fullscreen'
+import { incidentLink, isDismissed, useIncidents } from '@/lib/incidents'
 import { useCan } from '@/lib/session'
-import type { Camera, Counts, StreamKind } from '@/lib/types'
+import type { Camera, Counts, Incident, Level, StreamKind } from '@/lib/types'
 import { AddCameraLink } from './AddCameraLink'
 import { SimulationBadge } from './camera-status'
 import { LiveVideo } from './LiveVideo'
@@ -15,6 +18,22 @@ import { LiveVideo } from './LiveVideo'
 const COLUMNS_KEY = 'sg-colunas'
 const ALL = 'todas'
 const NONE = 'sem-ambiente'
+
+/** A moldura da câmera em que algo acontece, mais grossa quanto mais sério. */
+const frames: Record<Level, string> = {
+  info: 'border-info',
+  attention: 'border-attention',
+  suspect: 'border-suspect ring-2 ring-suspect',
+  critical: 'border-critical ring-3 ring-critical',
+}
+
+/** O incidente mais sério em andamento em cada câmera. Os que alguém já descartou não contam. */
+function worstByCamera(incidents: Incident[]): Map<string, Incident> {
+  const found = new Map<string, Incident>()
+  for (const incident of incidents.toSorted((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)))
+    if (incident.open && !isDismissed(incident)) for (const id of incident.camera_ids) found.set(id, incident)
+  return found
+}
 
 /** Quantas pessoas e veículos há agora na imagem. */
 function Seen({ counts }: { counts: Counts }) {
@@ -33,9 +52,38 @@ function Seen({ counts }: { counts: Counts }) {
   )
 }
 
-function Tile({ camera, place, stream, counts }: { camera: Camera; place?: string; stream: StreamKind; counts?: Counts }) {
+/** O que acontece agora na câmera. Leva direto ao incidente, e não à câmera. */
+function Happening({ incident }: { incident: Incident }) {
+  const { label, tone } = levels[incident.level]
+  const Icon = toneIcon[tone]
   return (
-    <article className="relative min-h-0 overflow-hidden rounded-card border border-line bg-black focus-within:border-lens">
+    <Link
+      to={incidentLink(incident.id)}
+      title={incident.title}
+      className="on-video absolute top-2 right-2 z-10 flex items-center gap-1.5 rounded-full bg-black/80 px-2.5 py-1 text-sm font-semibold text-white hover:underline"
+    >
+      <Icon aria-hidden className={cx('size-4', toneText[tone])} />
+      {label}
+      <span className="sr-only">: {incident.title}</span>
+    </Link>
+  )
+}
+
+interface TileProps {
+  camera: Camera
+  place?: string
+  stream: StreamKind
+  counts?: Counts
+  /** O incidente mais sério em andamento nesta câmera. */
+  incident?: Incident
+}
+
+function Tile({ camera, place, stream, counts, incident }: TileProps) {
+  return (
+    <article
+      data-happening={incident?.level}
+      className={cx('relative min-h-0 overflow-hidden rounded-card border bg-black focus-within:border-lens', incident ? frames[incident.level] : 'border-line')}
+    >
       <LiveVideo camera={camera} stream={stream} small className="aspect-video h-full w-full" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 to-transparent px-3 pt-8 pb-2 text-white">
         <p className="min-w-0 leading-tight">
@@ -46,6 +94,7 @@ function Tile({ camera, place, stream, counts }: { camera: Camera; place?: strin
       </div>
       {counts && camera.status.status === 'online' && <Seen counts={counts} />}
       <Link to={`/cameras/${camera.id}`} className="absolute inset-0" aria-label={`Abrir ${camera.name}`} />
+      {incident && <Happening incident={incident} />}
     </article>
   )
 }
@@ -58,6 +107,8 @@ export function CamerasPage() {
   const cameras = useCameras()
   const environments = useEnvironments()
   const detection = useDetection()
+  const open = useIncidents({ open: true, limit: 50 }, can('incidents.view'))
+  const happening = useMemo(() => worstByCamera(open.items), [open.items])
   const [params, setParams] = useSearchParams()
   const [columns, setColumns] = useState(() => localStorage.getItem(COLUMNS_KEY) ?? 'auto')
   const wall = useRef<HTMLDivElement>(null)
@@ -161,23 +212,27 @@ export function CamerasPage() {
               ))}
             </div>
           )}
-          <div
-            ref={wall}
-            style={{ gridTemplateColumns: template }}
-            className={cx('grid gap-3', fullscreen.active && 'h-full auto-rows-fr content-center gap-1 bg-black p-1')}
-          >
-            {shown.map(({ camera, place }) => (
-              // Uma câmera sozinha ocupa a tela toda: vale usar a melhor imagem.
-              <Tile
-                key={camera.id}
-                camera={camera}
-                place={place}
-                stream={shown.length === 1 ? 'main' : 'sub'}
-                counts={detection.of(camera.id)?.counts}
-              />
-            ))}
+          <div ref={wall} className={cx(fullscreen.active && 'on-video flex h-full flex-col bg-black text-ink')}>
+            {/* O aviso ocupa uma faixa só dele: por cima, esconderia parte de uma câmera. */}
+            {fullscreen.active && <FullscreenNotices />}
+            <div
+              style={{ gridTemplateColumns: template }}
+              className={cx('grid gap-3', fullscreen.active && 'min-h-0 flex-1 auto-rows-fr content-center gap-1.5 p-1.5')}
+            >
+              {shown.map(({ camera, place }) => (
+                // Uma câmera sozinha ocupa a tela toda: vale usar a melhor imagem.
+                <Tile
+                  key={camera.id}
+                  camera={camera}
+                  place={place}
+                  stream={shown.length === 1 ? 'main' : 'sub'}
+                  counts={detection.of(camera.id)?.counts}
+                  incident={happening.get(camera.id)}
+                />
+              ))}
+            </div>
             {fullscreen.active && (
-              <Button icon={Minimize} small onClick={fullscreen.toggle} className="fixed top-3 right-3 z-10 opacity-60 hover:opacity-100">
+              <Button icon={Minimize} small onClick={fullscreen.toggle} className="fixed right-3 bottom-3 z-10 opacity-60 hover:opacity-100">
                 Sair da tela cheia
               </Button>
             )}

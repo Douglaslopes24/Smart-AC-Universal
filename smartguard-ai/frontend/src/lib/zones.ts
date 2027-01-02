@@ -225,12 +225,13 @@ export const scheduleText = (schedules: Schedule[]): string =>
 export const ZONES_KEY = ['zones']
 
 /** Zonas de uma câmera, ou de todas. Mudam na hora em todos os painéis abertos. */
-export function useZones(cameraId?: string) {
+export function useZones(cameraId?: string, enabled = true) {
   const client = useQueryClient()
   useLive('zone.changed', () => void client.invalidateQueries({ queryKey: ZONES_KEY }))
   return useQuery({
     queryKey: [...ZONES_KEY, cameraId ?? 'todas'],
     queryFn: () => api.get<Zone[]>('/zones', { camera_id: cameraId }),
+    enabled,
   })
 }
 

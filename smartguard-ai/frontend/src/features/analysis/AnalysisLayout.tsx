@@ -1,4 +1,4 @@
-import { ChartColumn, TriangleAlert } from 'lucide-react'
+import { CalendarClock, ChartColumn, TriangleAlert } from 'lucide-react'
 import { Navigate } from 'react-router-dom'
 import { allowed } from '@/layout/navigation'
 import { TabbedPages } from '@/layout/TabbedPages'
@@ -7,6 +7,7 @@ import { AnalysisPage } from './AnalysisPage'
 
 const pages = [
   { to: '/analise', label: 'Movimento', icon: ChartColumn, permissions: ['analytics.view'] },
+  { to: '/analise/padroes', label: 'Padrões', icon: CalendarClock, permissions: ['analytics.view'] },
   { to: '/analise/comportamento', label: 'Acontecimentos', icon: TriangleAlert, permissions: ['incidents.view'] },
 ]
 

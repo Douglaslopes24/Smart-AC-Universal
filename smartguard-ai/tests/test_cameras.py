@@ -3,13 +3,14 @@
 import asyncio
 import ipaddress
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from backend.cameras import discovery, media, onvif, urls
 from backend.cameras.brands import BRANDS, channel_url
 from backend.cameras.go2rtc import CameraUnreachableError, StreamState, explain
+from backend.cameras.history import measure
 from backend.cameras.sources import Source
 from backend.cameras.supervisor import IDLE_PROBE_SECONDS, STALL_SECONDS, WRONG_PASSWORD_SECONDS, Watched
 from backend.core.hosts import InvalidAddressError
@@ -250,3 +251,28 @@ async def test_onvif_garbage_and_silence():
     with pytest.raises(onvif.OnvifError) as caught:
         await onvif.inspect("127.0.0.1", [device.port], "admin", "x")
     assert caught.value.code == "refused"
+
+
+# ---------------------------------------------------------------- tempo sem imagem
+
+
+@pytest.mark.parametrize(
+    ("told", "following", "expected"),
+    [
+        ([], True, (0, 0)),
+        ([(0, "online")], True, (0, 0)),
+        # Caiu e voltou duas vezes.
+        ([(10, "offline"), (15, "online"), (40, "offline"), (42, "online")], True, (7 * 60, 2)),
+        # Já estava fora do ar quando o período começou: conta o tempo, mas a queda foi antes.
+        ([(-30, "offline"), (20, "online")], True, (20 * 60, 0)),
+        ([(-30, "offline"), (-20, "online")], True, (0, 0)),
+        # Ainda não voltou.
+        ([(50, "offline")], True, (10 * 60, 1)),
+        # Foi desativada depois da queda: ninguém sabe se voltou.
+        ([(50, "offline")], False, (0, 1)),
+    ],
+)  # fmt: skip
+def test_time_without_image(told, following, expected):
+    start = datetime(2027, 1, 1, tzinfo=UTC)
+    events = [(start + timedelta(minutes=minute), status) for minute, status in told]
+    assert measure(events, start, start + timedelta(hours=1), following=following) == expected

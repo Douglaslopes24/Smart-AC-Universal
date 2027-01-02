@@ -6,6 +6,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, Empty, IconButton, LoadError, Loading, Panel, useToast } from '@/components/ui'
+import { FullscreenNotices } from '@/layout/Notices'
 import { api, errorMessage } from '@/lib/api'
 import { useEvents } from '@/lib/behavior'
 import { useCameras, useEnvironments } from '@/lib/cameras'
@@ -225,8 +226,9 @@ export function CameraPage() {
               {burning.length > 0 && boxes && (
                 <HazardsOver key={`perigos-${camera.id}`} camera={camera} stream={stream} video={video} found={burning} />
               )}
+              {fullscreen.active && <FullscreenNotices className="absolute inset-x-0 top-0 z-10" />}
               {fullscreen.active && (
-                <Button icon={Minimize} small onClick={fullscreen.toggle} className="absolute top-3 right-3 opacity-60 hover:opacity-100">
+                <Button icon={Minimize} small onClick={fullscreen.toggle} className="absolute right-3 bottom-3 opacity-60 hover:opacity-100">
                   Sair da tela cheia
                 </Button>
               )}

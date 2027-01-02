@@ -95,3 +95,15 @@ async def events_of(session: AsyncSession, incident_id: uuid.UUID) -> list[Behav
 async def changes_of(session: AsyncSession, incident_id: uuid.UUID) -> list[RiskChange]:
     query = select(RiskChange).where(RiskChange.incident_id == incident_id)
     return [*await session.scalars(query.order_by(RiskChange.at, RiskChange.id))]
+
+
+async def by_camera(session: AsyncSession, since: datetime, until: datetime) -> dict[uuid.UUID, int]:
+    """Incidentes em que cada câmera apareceu, menos os que alguém descartou."""
+    camera = func.unnest(Incident.camera_ids).label("camera")
+    found = (
+        select(camera)
+        .where(Incident.started_at >= since, Incident.started_at < until, Incident.review.not_in(DISMISSED))
+        .subquery()
+    )
+    rows = await session.execute(select(found.c.camera, func.count()).group_by(found.c.camera))
+    return {camera_id: count for camera_id, count in rows}

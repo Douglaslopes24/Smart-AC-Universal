@@ -911,3 +911,51 @@ export interface AlertSettings {
   most_per_hour: number
   history_days: number
 }
+
+/** Movimento de uma hora de um dia da semana, somado em todas as semanas do período. 0 é segunda-feira. */
+export interface RhythmSlot {
+  weekday: number
+  hour: number
+  kind: string
+  passages: number
+}
+export interface Rhythm {
+  /** Primeiro e último dia da conta, sem o de hoje. */
+  first: string
+  last: string
+  /** Dias observados de segunda a domingo. */
+  days: number[]
+  slots: RhythmSlot[]
+}
+export interface Stays {
+  /** Por quantos dias as passagens ficam guardadas. */
+  kept_days: number
+  /** Limites em segundos entre uma contagem e a seguinte. */
+  steps: number[]
+  counts: number[]
+  median: number
+  longest: Passage[]
+}
+export interface RepeatPlace {
+  camera_id: string | null
+  camera_name: string | null
+  zone_id: string | null
+  zone_name: string | null
+  rule: string
+  events: number
+  most: number | null
+  interval: number | null
+}
+export interface Repeats {
+  times: { start: string; count: number }[]
+  places: RepeatPlace[]
+}
+export interface CameraSummary {
+  camera_id: string
+  levels: Partial<Record<Level, number>>
+  incidents: number
+  /** Segundos em que a câmera existiu no período, e em quantos ficou sem imagem. */
+  watched: number
+  offline: number
+  drops: number
+}

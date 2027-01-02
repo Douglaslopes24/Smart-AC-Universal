@@ -241,6 +241,7 @@ export function niceTop(value: number): number {
 export function ColumnChart({
   columns,
   format,
+  axis = format,
   label,
   selected,
   onSelect,
@@ -249,6 +250,8 @@ export function ColumnChart({
 }: {
   columns: Column[]
   format: (value: number) => string
+  /** Como escrever os valores dentro do gráfico, quando com a unidade eles não caberiam. */
+  axis?: (value: number) => string
   label: string
   selected?: string | null
   onSelect: (key: string) => void
@@ -277,7 +280,7 @@ export function ColumnChart({
     <div ref={ref} className="relative" style={{ height }} onPointerLeave={() => setActive(null)}>
       {[0, 0.5, 1].map((part) => (
         <div key={part} className="absolute right-0 left-0 flex items-center" style={{ bottom: PAD.bottom + part * (height - PAD.top - PAD.bottom) - 8, height: 16 }}>
-          <span className="w-[34px] text-right text-xs text-soft tabular-nums">{format(top * part)}</span>
+          <span className="w-[34px] text-right text-xs text-soft tabular-nums">{axis(top * part)}</span>
           <span className="ml-2 h-px flex-1 bg-line" />
         </div>
       ))}
@@ -326,7 +329,7 @@ export function ColumnChart({
                 className="absolute text-xs font-semibold tabular-nums"
                 style={{ bottom: `calc(${(highest / top) * (1 - PAD.top / (height - PAD.bottom)) * 100}% + 2px)` }}
               >
-                {format(highest)}
+                {axis(highest)}
               </span>
             )}
           </button>

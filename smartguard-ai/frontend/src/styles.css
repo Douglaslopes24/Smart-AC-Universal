@@ -1,8 +1,10 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/archivo/standard.css';
 
-/* Tema escuro é o padrão. O claro troca apenas os valores, nunca os nomes. */
-:root {
+/* Tema escuro é o padrão. O claro troca apenas os valores, nunca os nomes. Sobre um vídeo valem sempre as cores
+   escuras, porque a imagem não clareia junto com a página. */
+:root,
+.on-video {
   color-scheme: dark;
   --bg: #15171a;
   --deep: #0f1113;

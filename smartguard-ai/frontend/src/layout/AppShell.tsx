@@ -10,7 +10,7 @@ import { useRealtime } from '@/lib/realtime'
 import { useCan, useMe, useSession } from '@/lib/session'
 import { applyTheme, useTheme } from '@/lib/theme'
 import { allowed, navigation, type NavItem } from './navigation'
-import { NoticeList, NoticeStrip, useNotices } from './Notices'
+import { NoticeBoard, NoticeList, NoticeStrip, useNotices } from './Notices'
 
 const MOBILE_SLOTS = 4
 
@@ -165,9 +165,11 @@ export function AppShell() {
           tabIndex={-1}
           className="mx-auto w-full max-w-[105rem] flex-1 px-4 pt-5 pb-[calc(5.5rem+var(--strip,0rem)+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-8 lg:pt-7 lg:pb-10"
         >
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <NoticeBoard value={notices}>
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </NoticeBoard>
         </main>
       </div>
 

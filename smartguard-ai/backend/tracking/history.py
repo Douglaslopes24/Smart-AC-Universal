@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import ColumnElement, Date, cast, func, or_, select, text, tuple_
+from sqlalchemy import ARRAY, ColumnElement, Date, Float, cast, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models import ObjectTrack, TrackHour
@@ -25,6 +25,30 @@ _BUCKETS = text("""
     WHERE hour >= :since AND hour < :until AND (:camera_id ::uuid IS NULL OR camera_id = :camera_id)
     GROUP BY 1, 2 ORDER BY 1, 2
 """)
+
+_RHYTHM = text("""
+    SELECT extract(isodow FROM timezone(:zone, hour))::int - 1 AS weekday,
+        extract(hour FROM timezone(:zone, hour))::int AS hour, kind, sum(passages) AS passages
+    FROM track_hours
+    WHERE hour >= :since AND hour < :until AND (:camera_id ::uuid IS NULL OR camera_id = :camera_id)
+    GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+""")
+# Um dia conta como observado quando alguma câmera registrou algo nele. Antes da primeira passagem da câmera
+# escolhida, ela ainda não existia.
+_OBSERVED = text("""
+    WITH days AS (
+        SELECT DISTINCT timezone(:zone, hour)::date AS day FROM track_hours
+        WHERE hour >= :since AND hour < :until AND passages > 0
+    ), began AS (
+        SELECT min(timezone(:zone, hour)::date) AS day FROM track_hours
+        WHERE passages > 0 AND (:camera_id ::uuid IS NULL OR camera_id = :camera_id)
+    )
+    SELECT extract(isodow FROM days.day)::int - 1 AS weekday, count(*) AS days
+    FROM days, began WHERE days.day >= began.day GROUP BY 1
+""")
+
+# Limites, em segundos, para agrupar o tempo que cada um ficou à vista.
+STAYS = (10, 30, 60, 180, 600, 1800)
 
 
 def passing() -> ColumnElement[bool]:
@@ -58,6 +82,25 @@ class CameraTotal:
     passages: int
     peak: int
     seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class Slot:
+    """Uma hora de um dia da semana, somada em todas as semanas do período. 0 é segunda-feira."""
+
+    weekday: int
+    hour: int
+    kind: str
+    passages: int
+
+
+@dataclass(frozen=True, slots=True)
+class Stays:
+    """Tempo à vista. ``counts`` tem uma posição a mais que ``STAYS``: a última é de quem passou do maior limite."""
+
+    counts: list[int]
+    median: float
+    longest: list[ObjectTrack]
 
 
 async def page(
@@ -166,3 +209,45 @@ async def days(session: AsyncSession, zone: str, camera_id: uuid.UUID | None) ->
     if camera_id:
         query = query.where(TrackHour.camera_id == camera_id)
     return list(await session.scalars(query))
+
+
+async def rhythm(
+    session: AsyncSession, *, since: datetime, until: datetime, zone: str, camera_id: uuid.UUID | None
+) -> tuple[list[int], list[Slot]]:
+    """Quantos dias de cada dia da semana foram observados, e o movimento de cada hora deles."""
+    period = {"since": since, "until": until, "zone": zone, "camera_id": camera_id}
+    days = [0] * 7
+    for row in await session.execute(_OBSERVED, period):
+        days[row.weekday] = row.days
+    rows = await session.execute(_RHYTHM, period)
+    return days, [Slot(row.weekday, row.hour, row.kind, int(row.passages)) for row in rows]
+
+
+async def stays(
+    session: AsyncSession,
+    *,
+    since: datetime,
+    until: datetime,
+    kinds: frozenset[str],
+    camera_id: uuid.UUID | None,
+    longest: int = 5,
+) -> Stays:
+    """Por quanto tempo cada um ficou à vista. Quem ainda está em cena não entra na conta."""
+    seconds = cast(func.extract("epoch", ObjectTrack.ended_at - ObjectTrack.started_at), Float)
+    chosen = [
+        ObjectTrack.started_at >= since, ObjectTrack.started_at < until, ObjectTrack.kind.in_(kinds),
+        ObjectTrack.active.is_(False), passing(),
+    ]  # fmt: skip
+    if camera_id:
+        chosen.append(ObjectTrack.camera_id == camera_id)
+    step = func.width_bucket(seconds, cast(list(STAYS), ARRAY(Float)))
+    counts = [0] * (len(STAYS) + 1)
+    for place, count in await session.execute(select(step, func.count()).where(*chosen).group_by(step)):
+        counts[place] = count
+    if not any(counts):
+        return Stays(counts, 0.0, [])
+    median = await session.scalar(select(func.percentile_cont(0.5).within_group(seconds)).where(*chosen))
+    tracks = await session.scalars(
+        select(ObjectTrack).where(*chosen).order_by(seconds.desc(), ObjectTrack.id).limit(longest)
+    )
+    return Stays(counts, round(float(median or 0), 1), [*tracks])

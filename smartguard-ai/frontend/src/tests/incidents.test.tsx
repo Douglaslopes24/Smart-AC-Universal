@@ -245,8 +245,8 @@ describe('avisos', () => {
       say('new', { id: 'i3', title: 'Vai e vem', level: 'attention' })
     })
     expect(shown()).toEqual(['Entrada em área restrita: Jardim|, Quintal2 vezes', 'Vai e vem|, Quintal'])
-    // No celular, só o mais grave, e quantos mais esperam.
-    expect(screen.getByRole('region', { name: 'Aviso' }).textContent).toBe('Entrada em área restrita: Jardime mais 1')
+    // No celular e em tela cheia, só o mais grave, o lugar dele, e quantos mais esperam.
+    expect(screen.getByRole('region', { name: 'Aviso' }).textContent).toBe('Entrada em área restrita: JardimQuintale mais 1')
     expect(document.title).toBe('(2) Câmeras · Sítio Boa Vista')
     fireEvent.click(within(screen.getByRole('region', { name: 'Avisos' })).getAllByRole('link')[0]!)
     await waitFor(() => expect(location.pathname).toBe('/incidentes/i2'))

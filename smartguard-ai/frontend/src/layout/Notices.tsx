@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IconButton, toneIcon, toneText } from '@/components/ui'
 import { levels, LEVELS } from '@/lib/behavior'
@@ -65,6 +65,17 @@ interface NoticesProps {
   seen: (notice?: Notice) => void
 }
 
+const Board = createContext<NoticesProps>({ notices: [], seen: () => undefined })
+/** Os mesmos avisos da barra lateral, para quem precisa mostrá-los em outro lugar. */
+export const NoticeBoard = Board.Provider
+
+/** Em tela cheia o navegador só mostra o que está dentro do bloco ampliado. Os avisos precisam aparecer ali também. */
+export const FullscreenNotices = ({ className }: { className?: string }) => (
+  <div className={className}>
+    <NoticeStrip {...useContext(Board)} />
+  </div>
+)
+
 function LevelIcon({ notice, className }: { notice: Notice; className?: string }) {
   const { tone, label } = levels[notice.incident.level]
   const Icon = toneIcon[tone]
@@ -114,9 +125,10 @@ export function NoticeList({ notices, seen }: NoticesProps) {
   )
 }
 
-/** No celular, uma faixa fina acima do menu, com o mais urgente. A página ganha o mesmo espaço embaixo. */
+/** Uma faixa fina com o mais urgente. No celular ela fica acima do menu, e a página ganha o mesmo espaço embaixo. */
 export function NoticeStrip({ notices, seen }: NoticesProps) {
   const [first] = byUrgency(notices)
+  const others = notices.length - 1
   return (
     <div aria-live="polite">
       {first && (
@@ -124,9 +136,9 @@ export function NoticeStrip({ notices, seen }: NoticesProps) {
           <Link to={incidentLink(first.incident.id)} onClick={() => seen(first)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-4">
             <LevelIcon notice={first} />
             <span className="truncate text-[0.95rem] font-semibold">{first.incident.title}</span>
-            <span className={cx('text-sm text-soft', notices.length > 1 ? 'shrink-0' : 'max-w-2/5 truncate')}>
-              {notices.length > 1 ? `e mais ${notices.length - 1}` : sourcesText(first.incident)}
-            </span>
+            {/* No celular não cabe tudo: com vários avisos, saber que há outros vale mais do que o lugar do primeiro. */}
+            <span className={cx('truncate text-sm text-soft', others ? 'max-sm:hidden' : 'max-sm:max-w-2/5')}>{sourcesText(first.incident)}</span>
+            {others > 0 && <span className="shrink-0 text-sm text-soft">e mais {others}</span>}
           </Link>
           <IconButton label="Dispensar os avisos" icon={X} onClick={() => seen()} />
         </section>

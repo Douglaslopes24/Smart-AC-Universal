@@ -36,6 +36,7 @@ const ReplayPage = lazy(() => import('@/features/recordings/ReplayPage').then((m
 const ClipsPage = lazy(() => import('@/features/recordings/ClipsPage').then((m) => ({ default: m.ClipsPage })))
 const AnalysisLayout = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisLayout })))
 const AnalysisIndex = lazy(() => import('@/features/analysis/AnalysisLayout').then((m) => ({ default: m.AnalysisIndex })))
+const PatternsPage = lazy(() => import('@/features/analysis/PatternsPage').then((m) => ({ default: m.PatternsPage })))
 const BehaviorPage = lazy(() => import('@/features/behavior/BehaviorPage').then((m) => ({ default: m.BehaviorPage })))
 const IncidentsPage = lazy(() => import('@/features/incidents/IncidentsPage').then((m) => ({ default: m.IncidentsPage })))
 const IncidentPage = lazy(() => import('@/features/incidents/IncidentPage').then((m) => ({ default: m.IncidentPage })))
@@ -89,6 +90,7 @@ const router = createBrowserRouter([
             element: <AnalysisLayout />,
             children: [
               { index: true, element: <AnalysisIndex /> },
+              { path: 'padroes', element: <PatternsPage /> },
               { path: 'comportamento', element: <BehaviorPage /> },
             ],
           },

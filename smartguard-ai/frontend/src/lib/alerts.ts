@@ -59,14 +59,14 @@ const SENT = 'notification.updated'
 type StatusNews = ChannelStatus & { key: string }
 
 /** Os aplicativos e como vai a conexão de cada um. */
-export function useChannels() {
+export function useChannels(enabled = true) {
   const client = useQueryClient()
   useLive<StatusNews>('integration.status', ({ key, ...status }) => {
     patch<ChannelState[]>(client, STATES, (old) => old.map((item) => (item.channel === key ? { ...item, status } : item)))
     void overtake(client, STATES)
   })
   // Os avisos só são ouvidos com esta parte da tela aberta. Ao abrir, a situação guardada pode ser antiga.
-  return useQuery({ queryKey: STATES, queryFn: () => api.get<ChannelState[]>('/notifications/channels'), refetchInterval: every(15_000), staleTime: 0 })
+  return useQuery({ queryKey: STATES, queryFn: () => api.get<ChannelState[]>('/notifications/channels'), refetchInterval: every(15_000), staleTime: 0, enabled })
 }
 
 /** Um aplicativo, com o que foi configurado nele. */
@@ -95,14 +95,14 @@ export function useTelegramChats() {
   })
 }
 
-export function useRecipients() {
+export function useRecipients(enabled = true) {
   const client = useQueryClient()
   const refresh = () => void client.invalidateQueries({ queryKey: RECIPIENTS })
   useLive('notification.recipient', refresh)
   useLive<{ status: SentMessage['status'] }>(SENT, ({ status }) => {
     if (status === 'sent') refresh()
   })
-  return useQuery({ queryKey: RECIPIENTS, queryFn: () => api.get<Recipient[]>('/notifications/recipients'), refetchInterval: every(30_000), staleTime: 0 })
+  return useQuery({ queryKey: RECIPIENTS, queryFn: () => api.get<Recipient[]>('/notifications/recipients'), refetchInterval: every(30_000), staleTime: 0, enabled })
 }
 
 function useMessageNews() {

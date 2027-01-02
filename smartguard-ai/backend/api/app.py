@@ -13,6 +13,7 @@ from backend.api import websocket
 from backend.api.deps import client_ip
 from backend.api.errors import install_error_handlers
 from backend.api.routers import (
+    analysis,
     auth,
     behavior,
     cameras,
@@ -106,7 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     for module in (
         health, setup, auth, users, system, environments, devices, cameras, zones, live, recordings, clips, tracks,
-        behavior, sensors, incidents, channels, notifications,
+        behavior, sensors, incidents, channels, notifications, analysis,
     ):  # fmt: skip
         app.include_router(module.router)
     app.include_router(websocket.router)

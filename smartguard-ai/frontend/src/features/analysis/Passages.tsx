@@ -31,7 +31,7 @@ function Direction({ heading }: { heading: number }) {
   )
 }
 
-function Photo({ item, className }: { item: Passage; className: string }) {
+export function PassagePhoto({ item, className }: { item: Passage; className: string }) {
   return <StillPhoto src={item.photo ? photoOf(item) : null} icon={groupOf(kindOf(item.kind).group).icon} whole className={className} />
 }
 
@@ -40,7 +40,7 @@ function Card({ item, camera, onOpen }: { item: Passage; camera: string; onOpen:
   const time = timeWithSeconds(item.started_at)
   return (
     <article className="relative flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-panel focus-within:border-lens hover:border-faint">
-      <Photo item={item} className="aspect-[4/5] w-full" />
+      <PassagePhoto item={item} className="aspect-[4/5] w-full" />
       <div className="grid gap-0.5 p-2.5 text-sm">
         <h3 className="flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="text-[0.95rem] font-semibold">{name}</span>
@@ -141,7 +141,7 @@ function Details({ item, camera }: { item: Passage; camera: string }) {
   return (
     <div className="grid gap-5">
       <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
-        <Photo item={item} className="max-h-72 min-h-40 w-full rounded-field bg-black" />
+        <PassagePhoto item={item} className="max-h-72 min-h-40 w-full rounded-field bg-black" />
         <dl className="grid grid-cols-2 gap-3">
           {rows.map(([label, value]) => (
             <div key={label}>
@@ -171,6 +171,15 @@ function Details({ item, camera }: { item: Passage; camera: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** Tudo sobre uma passagem. Fechado enquanto nenhuma foi escolhida. */
+export function PassageDialog({ item, camera, onClose }: { item: Passage | null; camera: string; onClose: () => void }) {
+  return (
+    <Dialog open={item !== null} onClose={onClose} title={item ? kindName(item.kind) : ''} description={item && camera} wide>
+      {item && <Details item={item} camera={camera} />}
+    </Dialog>
   )
 }
 
@@ -220,9 +229,7 @@ export function Passages({ cameraId, group, from, to }: { cameraId: string; grou
           )}
         </>
       )}
-      <Dialog open={open !== null} onClose={() => setOpen(null)} title={open ? kindName(open.kind) : ''} description={open && nameOf(open)} wide>
-        {open && <Details item={open} camera={nameOf(open)} />}
-      </Dialog>
+      <PassageDialog item={open} camera={open ? nameOf(open) : ''} onClose={() => setOpen(null)} />
     </>
   )
 }
