@@ -244,6 +244,69 @@ Dicas:
 - **Um acontecimento que só serve para contar:** deixe o peso dele em zero. Ele continua em Análise, mas não abre incidente.
 - **Um cofre ou uma entrada dos fundos:** some pontos naquela câmera.
 
+## Alertas no celular
+
+Cada incidente suspeito ou crítico vira uma mensagem, com a foto marcada, a câmera, o horário e a nota. O vídeo chega logo depois, em resposta a ela. O sistema também avisa quando uma câmera fica sem imagem, o disco enche ou o servidor volta de uma queda.
+
+O Telegram é gratuito e leva cinco minutos. O WhatsApp exige uma conta de empresa na Meta e é pago. Dá para usar os dois.
+
+### Telegram
+
+1. No Telegram, procure por **@BotFather**, o que tem o selo azul de verificado, e toque em **Iniciar**.
+2. Envie `/newbot`. Dê um nome, como *Alarme de casa*, e depois um endereço, que precisa terminar em `bot`.
+3. Ele responde com o **token**: um número, dois-pontos e uma sequência de letras. Copie inteiro.
+4. No SmartGuard, abra **Configurações, Telegram**, cole o token e toque em **Conectar**.
+5. Em **Configurações, Alertas**, toque em **Acrescentar**. No celular de quem vai receber, aponte a câmera para o código da tela e toque em **Iniciar**.
+6. Cadastre e toque em **Testar**.
+
+- Quem tem o token controla o robô. Aqui ele fica cifrado e não volta para o navegador. Se alguém mais o viu, envie `/revoke` ao @BotFather.
+- Use um robô só para o SmartGuard. Dois programas no mesmo robô disputam as respostas.
+- O robô só conversa com quem está no cadastro. Um desconhecido que o encontrar não fica sabendo de nada.
+- **Grupo da família:** no cadastro, use *Pôr o robô em um grupo*. Os botões de resposta vêm desligados, porque valeriam para qualquer pessoa do grupo.
+
+Cada alerta traz botões: **Aconteceu de verdade**, **Era algo normal**, **Foi engano** e **Silenciar por 1 hora**. A resposta vale como a conferência feita no painel e fica registrada com o nome de quem tocou. Fogo, fumaça e gás avisam mesmo com a conversa silenciada.
+
+### WhatsApp
+
+Usa a API oficial da Meta, com um número só para os alertas. Não é o aplicativo do seu celular, e o número não pode estar em uso nele.
+
+1. Em [developers.facebook.com](https://developers.facebook.com/), crie um aplicativo para empresas e acrescente o **WhatsApp** a ele.
+2. No aplicativo, abra **WhatsApp, Configuração da API**. Anote a **identificação do número de telefone** e a **identificação da conta do WhatsApp Business**. São números compridos, e nenhum deles é o telefone.
+3. Em [business.facebook.com](https://business.facebook.com/), nas configurações da empresa, abra **Usuários do sistema** e crie um. Dê a ele acesso ao aplicativo e à conta do WhatsApp.
+4. Gere um token para esse usuário, sem data de vencimento, com as permissões `whatsapp_business_messaging` e `whatsapp_business_management`. O token da página do passo 2 vence em um dia.
+5. No SmartGuard, abra **Configurações, WhatsApp**, cole os três valores e toque em **Conectar**.
+6. Toque em **Pedir a aprovação** dos modelos de mensagem. A resposta costuma vir em minutos.
+7. Em **Configurações, Alertas**, acrescente quem recebe, com o código do país no número, e toque em **Testar**.
+
+- **Sem os modelos aprovados, o alerta só chega a quem escreveu para o número nas últimas 24 horas.** É uma regra do WhatsApp, e a API aceita a mensagem mesmo assim. Por isso o painel diz *Aceita pelo WhatsApp*, e nunca *entregue*.
+- A Meta cobra pelas mensagens, e o preço depende do país. Confira no painel dela antes de começar.
+- O número de testes da Meta é gratuito e envia para até cinco telefones, cadastrados lá.
+- Os textos dos botões da Meta mudam com frequência. Se algum não estiver onde o guia diz, procure pelo nome em inglês: *API Setup*, *Phone number ID*, *WhatsApp Business Account ID*, *System users*.
+
+### Quem recebe o quê
+
+Cada pessoa tem as próprias escolhas: a partir de que nível, de quais câmeras, que tipos de acontecimento, em que horários, com foto e com vídeo.
+
+- **Só de noite:** escolha os horários. Os críticos continuam chegando a qualquer hora, a não ser que você desligue isso. Fogo, fumaça e gás não seguem horário.
+- **Mensagens demais:** suba o nível para *Crítico* ou tire câmeras de movimento. Cada pessoa recebe no máximo 30 por hora. Passando disso, só os críticos chegam.
+- **Um incidente que continua** avisa de novo depois de 10 minutos, 20, 40 e assim por diante, até alguém conferir.
+- **Atalho para o painel:** em *Regras para todos*, preencha o endereço do painel. Ele precisa abrir no celular de quem recebe: em casa, o do servidor na rede. De fora, só com VPN.
+
+**Sem internet, nada se perde.** As mensagens esperam e saem quando ela volta. Depois de horas fora do ar, chega um resumo no lugar de dezenas de alertas velhos. O registro do que foi enviado, e do que não foi, fica em **Configurações, Alertas**.
+
+> **As fotos e os vídeos dos alertas saem da sua rede** e passam pelos servidores do Telegram ou da Meta. Para mandar só texto, desligue *Mandar a foto* e *Mandar o vídeo* no cadastro da pessoa.
+
+### Experimentar sem conta
+
+O simulador traz um Telegram e um WhatsApp de mentira, com uma página que mostra os celulares.
+
+1. No arquivo `.env`, tire o `#` de `SMARTGUARD_TELEGRAM_URL` e `SMARTGUARD_WHATSAPP_URL`.
+2. Suba de novo: `docker compose --profile simulacao up -d`
+3. Abra `http://localhost:8090` no próprio servidor. De outro computador, antes disso: `ssh -L 8090:localhost:8090 USUARIO@IP-DO-SERVIDOR`
+4. Conecte no painel com os dados que aparecem em `docker compose logs celulares`. A página dos celulares explica como começar uma conversa e deixa tocar nos botões.
+
+Enquanto os endereços forem esses, o painel diz *Ambiente de testes* e cada mensagem leva o selo **Simulação**. Para voltar ao normal, ponha o `#` de volta e suba de novo.
+
 ## Configurações do arquivo `.env`
 
 | Variável | Para que serve | Padrão |
@@ -262,6 +325,8 @@ Dicas:
 | `COMPOSE_FILE`, `SMARTGUARD_RENDER_GROUP` | Placa de vídeo na análise | só o processador |
 | `COMPOSE_PROFILES`, `SMARTGUARD_FRIGATE_SHM` | Frigate como motor alternativo e a memória compartilhada dele | desligado, `512mb` |
 | `SMARTGUARD_SIMULATOR_PASSWORD`, `SMARTGUARD_SIMULATOR_VIDEOS` | Senha e pasta de vídeos do simulador, que só sobe quando pedido | sem senha, `config/simulador/videos` |
+| `SMARTGUARD_TELEGRAM_URL`, `SMARTGUARD_WHATSAPP_URL` | Para onde vão os alertas. Só mudam para experimentar sem conta | os endereços oficiais |
+| `SMARTGUARD_PHONES_PORT` | Página dos celulares de mentira do simulador | `127.0.0.1:8090` |
 | `SMARTGUARD_LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING` ou `ERROR` | `INFO` |
 
 Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do sistema: `sudo chown -R 10001:10001 /caminho/da/pasta`. Monte o disco de gravações antes de subir o sistema.
@@ -322,5 +387,18 @@ Ao usar uma pasta própria em `SMARTGUARD_DATA_PATH`, entregue-a ao usuário do 
 | Não responde, em um sensor | Pilha, alcance do rádio ou equipamento fora do ar. Veja o mesmo sensor no Home Assistant |
 | Não existe mais no Home Assistant | O item foi renomeado ou excluído lá. Exclua o sensor aqui e cadastre o novo |
 | Um sensor não aparece na lista | No Home Assistant, ele precisa ter a classe de dispositivo certa: fumaça, calor, gás, monóxido de carbono, umidade ou temperatura |
+
+### Alertas
+
+| O painel mostra | O que verificar |
+|---|---|
+| O Telegram recusou o token | Ele foi copiado pela metade ou trocado no @BotFather. Copie de novo |
+| Outro programa está usando este robô | Os alertas continuam saindo, mas os botões não respondem. Crie um robô só para o SmartGuard |
+| Esta pessoa bloqueou o robô | Ela precisa desbloquear a conversa e tocar em *Iniciar* |
+| O WhatsApp recusou o token | O token de um dia venceu, ou falta permissão. Crie o de usuário do sistema |
+| Aceita pelo WhatsApp, mas não chegou | Falta aprovar os modelos, ou o telefone não está na lista do número de testes |
+| Um modelo recusado | O motivo aparece embaixo dele. Os textos estão em *Ver o texto*, para criar à mão no painel da Meta |
+| Sem contato com o Telegram ou com o WhatsApp | A internet do servidor caiu. As mensagens esperam na fila |
+| Ninguém recebe, e tudo parece certo | Veja em *Mensagens* se algo saiu, e no cadastro o nível, as câmeras e os horários |
 
 **Não abra as portas das câmeras nem do painel no roteador.** Para acesso de fora de casa use uma VPN. O guia faz parte da fase 11.

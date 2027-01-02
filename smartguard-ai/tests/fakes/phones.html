@@ -25,10 +25,18 @@
   form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #363b41 }
   input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #454c54; border-radius: 9px; background: #15171a; color: inherit; font: inherit }
   form button { flex: none }
+  header form { flex-wrap: wrap; padding: 12px 0 0; border: 0 }
+  header input { flex: 1 1 15rem }
 </style>
 <header>
   <h1>Celulares de mentira</h1>
   <p class="soft">Um Telegram e um WhatsApp só para testes. Nada do que aparece aqui chega a um telefone de verdade.</p>
+  <p class="soft">Para receber pelo Telegram: no SmartGuard, em Alertas, toque em Acrescentar, copie o endereço de “Abrir o robô neste aparelho” e cole aqui.</p>
+  <form id="start">
+    <input name="address" aria-label="Endereço do robô" placeholder="https://t.me/…?start=…" required>
+    <input name="who" aria-label="Nome" placeholder="Nome da pessoa, ou do grupo" required>
+    <button>Tocar em Iniciar</button>
+  </form>
 </header>
 <main></main>
 <script>
@@ -83,6 +91,16 @@
         bubble(message, [message.template ?? 'mensagem livre', !message.delivered && 'aceita, mas não entregue: fora das 24 horas'].filter(Boolean)))))
     main.replaceChildren(...(phones.length ? phones : [make('p', { className: 'soft' }, 'Ninguém conversou com o robô ainda.')]))
   }
+  document.querySelector('#start').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const { address, who } = event.target.elements
+    const asked = URL.parse(address.value)?.searchParams
+    const group = asked?.has('startgroup')
+    const code = asked?.get('start') ?? asked?.get('startgroup') ?? ''
+    const chat = (group ? -1 : 1) * (1000 + Math.floor(Math.random() * 1e6))
+    void act('write', { chat, text: `/start ${code}`.trim(), name: who.value, group: group ? who.value : '' })
+    event.target.reset()
+  })
   void draw()
   setInterval(draw, 1000)
 </script>

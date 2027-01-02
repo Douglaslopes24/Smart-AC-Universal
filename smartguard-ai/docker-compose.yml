@@ -299,6 +299,16 @@ services:
       - "${SMARTGUARD_SIMULATOR_VIDEOS:-./config/simulador/videos}:/videos:ro"
     networks: [core]
 
+  # Um Telegram e um WhatsApp de mentira, para experimentar os alertas sem conta. Os "celulares" aparecem em uma página,
+  # que só abre neste computador. Como usar: "Experimentar sem conta", no guia de instalação.
+  celulares:
+    <<: *python
+    profiles: ["simulacao"]
+    command: ["python", "-m", "tests.fakes.phones", "--host", "0.0.0.0"]
+    volumes: ["./tests:/app/tests:ro"]
+    networks: [core]
+    ports: ["${SMARTGUARD_PHONES_PORT:-127.0.0.1:8090}:8090"]
+
 networks:
   # Banco e Redis: sem saída para a internet e sem acesso a partir da rede local.
   data: { internal: true }

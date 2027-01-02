@@ -1,5 +1,5 @@
 /** Apaga câmeras, equipamentos, ambientes, vídeos e contas de visita da instalação DE TESTE antes de uma rodada. */
-const { openBrowser, login, call, OWNER } = require('./base.cjs')
+const { openBrowser, login, call, request, OWNER } = require('./base.cjs')
 
 async function main() {
   const { browser, page } = await openBrowser()
@@ -12,6 +12,8 @@ async function main() {
     }
     for (const kind of ['devices', 'cameras', 'environments'])
       for (const item of await call(page, 'GET', `/${kind}`)) await call(page, 'DELETE', `/${kind}/${item.id}`)
+    for (const { id } of await call(page, 'GET', '/notifications/recipients')) await call(page, 'DELETE', `/notifications/recipients/${id}`)
+    for (const name of ['telegram', 'whatsapp']) await request(page, 'DELETE', `/integrations/${name}`)
     for (const user of await call(page, 'GET', '/users'))
       if (user.username !== OWNER.username) await call(page, 'DELETE', `/users/${user.id}`)
   } finally {
