@@ -13,7 +13,7 @@ class Demand:
     peak: float
     # Por quanto tempo esse pedaço precisa continuar forte.
     seconds: float
-    # Quanto precisa se mexer, em tons de cinza entre uma imagem e a seguinte.
+    # Quanto precisa se mexer, em tons de cinza entre uma imagem e a seguinte, durante esse tempo todo.
     stir: float = 0.0
     # Parte da imagem que precisa ocupar.
     area: float = 0.0

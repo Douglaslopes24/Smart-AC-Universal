@@ -134,6 +134,49 @@ def test_headlights_crossing_the_image_are_not_fire():
     assert play.told() == []
 
 
+def test_a_slow_light_in_the_distance_is_not_fire_either():
+    play = Play([camera()])
+    for step in range(60):
+        play.see(1, fire=[(patch(0.2 + step / 60, 0.4, 0.025, 0.05), 0.95, 20)])
+    assert play.told() == []
+
+
+def test_a_flame_swaying_from_one_piece_to_the_next_is_the_same_fire():
+    """O modelo a vê ora em um pedaço, ora no do lado. Nenhum dos dois continua aceso o tempo todo."""
+    play = Play([camera()])
+    left, right = patch(0.5, 0.5, 0.025, 0.1), patch(0.525, 0.5, 0.025, 0.1)
+    for second in range(20):
+        play.see(1, fire=[(left if second % 2 else right, 0.95, 9)])
+    assert play.told() == [("new", "fire")]
+
+
+def test_a_fire_that_spreads_is_told_at_once():
+    """O centro do fogo anda enquanto ele cresce, e isso não pode atrasar o alerta."""
+    play = Play([camera()])
+    for step in range(12):
+        play.see(1, fire=[(patch(0.1, 0.4, 0.06 + step * 0.05, 0.15), 0.9, 9)])
+        if play.told():
+            break
+    assert play.told() == [("new", "fire")] and step < 8
+
+
+def test_someone_passing_in_front_of_something_orange_is_not_fire():
+    """Um cone laranja lembra fogo, mas não se mexe. Quem passa na frente agita a imagem só por um instante."""
+    play = Play([camera()])
+    for _ in range(6):
+        play.see(13, fire=[(STOVE, 0.85, 0.2)]).see(2, fire=[(STOVE, 0.85, 25)])
+    assert play.told() == []
+
+
+def test_the_outline_is_of_what_appears_without_the_margin():
+    play = Play([camera()]).see(20, fire=[(STOVE, flame, 9)])
+    columns, rows = {i % WIDE for i in STOVE}, {i // WIDE for i in STOVE}
+    assert play.last.details["box"] == pytest.approx(
+        [min(columns) / WIDE, min(rows) / HIGH, len(columns) / WIDE, len(rows) / HIGH], abs=1e-3
+    )
+    assert play.last.details["area"] == pytest.approx(len(STOVE) / (WIDE * HIGH), abs=1e-4)
+
+
 def test_a_flickering_flame_is_a_single_event():
     play = Play([camera()]).see(120, fire=[(STOVE, lambda at: 0.95 if int(at) % 3 else 0.15, 8)])
     assert play.told() == [("new", "fire")]

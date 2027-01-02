@@ -3,6 +3,7 @@
 !frontend/**
 !docker/nginx/**
 !models/export.py
+!models/ambiente-*
 !alembic.ini
 !pyproject.toml
 !uv.lock

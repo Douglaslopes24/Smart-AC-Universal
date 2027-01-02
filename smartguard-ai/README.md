@@ -31,7 +31,7 @@ Abra `https://IP-DO-SERVIDOR` e digite o código exibido. O navegador vai avisar
 
 ```bash
 # Backend: precisa de Python 3.12 e Docker (os testes sobem PostgreSQL e Redis de verdade)
-uv sync && uv run pytest && uv run ruff check .
+uv sync --extra vision && uv run pytest && uv run ruff check .
 
 # Painel
 cd frontend && npm ci && npm test && npm run build

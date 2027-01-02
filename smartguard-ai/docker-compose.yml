@@ -296,6 +296,8 @@ services:
       MTX_AUTHINTERNALUSERS_0_PASS: ${SMARTGUARD_SIMULATOR_PASSWORD:-}
     volumes:
       - "./config/simulador/mediamtx.yml:/mediamtx.yml:ro"
+      - "./config/simulador/fogo.sh:/fogo.sh:ro"
+      - "./tests/data/ambiente/fogo.jpg:/fogo.jpg:ro"
       - "${SMARTGUARD_SIMULATOR_VIDEOS:-./config/simulador/videos}:/videos:ro"
     networks: [core]
 

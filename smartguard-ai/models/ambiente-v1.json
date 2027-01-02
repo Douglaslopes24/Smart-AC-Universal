@@ -1,0 +1,16 @@
+{
+  "name": "ambiente-v1",
+  "title": "Ambiente v1 (fogo, fumaça e água)",
+  "family": "environment",
+  "file": "ambiente-v1.onnx",
+  "sha256": "24951753e8d745fbe3db4c13810c478a81b65d39ebf4a8b33aadf5359900e44b",
+  "license": "Apache-2.0",
+  "source": "Treinado para o SmartGuard a partir do EfficientNetV2-B0 (Google, Apache-2.0), com fotos CC BY do Open Images e do YFCC100M",
+  "labels": [
+    "fire",
+    "smoke",
+    "water"
+  ],
+  "stride": 32,
+  "size": 1
+}

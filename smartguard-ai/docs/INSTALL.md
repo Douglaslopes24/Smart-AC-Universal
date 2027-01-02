@@ -67,7 +67,15 @@ O sistema traz um simulador. Tudo o que vem dele leva o selo **Simulação** no 
 docker compose --profile simulacao up -d
 ```
 
-Cadastre pelo endereço `rtsp://simulador:8554/teste`, com o usuário `simulador` e sem senha. Para usar um vídeo seu, copie um arquivo MP4 em H.264 para `config/simulador/videos` e use `rtsp://simulador:8554/video/NOME.mp4`. Para desligar: `docker compose stop simulador`.
+Cadastre com o usuário `simulador` e sem senha, por um destes endereços:
+
+| Endereço | O que mostra |
+|---|---|
+| `rtsp://simulador:8554/teste` | Padrão de teste com relógio |
+| `rtsp://simulador:8554/fogo` | A foto de um incêndio com a chama animada. Serve para conferir o alerta de fogo, do painel ao celular |
+| `rtsp://simulador:8554/video/NOME.mp4` | Um vídeo seu, em H.264, copiado para `config/simulador/videos` |
+
+Para desligar: `docker compose stop simulador`.
 
 ## Gravações
 
@@ -206,6 +214,22 @@ O SmartGuard lê os sensores que já estão no seu [Home Assistant](https://www.
 - Se o endereço do Home Assistant começa com `https://` e o certificado é seu, ligue *Aceitar certificado próprio*.
 
 O envio dos alertas para o Home Assistant, para usar em automações, faz parte da fase 10.
+
+### Conferir com um Home Assistant de testes
+
+Para experimentar sem sensor nenhum, suba um Home Assistant à parte, com sensores virtuais, na mesma rede do SmartGuard:
+
+```bash
+mkdir -p /tmp/casa-de-testes && cp tests/home-assistant/configuration.yaml /tmp/casa-de-testes/
+docker run -d --name casa-de-testes --network smartguard_core --network-alias casa.local \
+  -p 127.0.0.1:8123:8123 -v /tmp/casa-de-testes:/config homeassistant/home-assistant:stable
+```
+
+1. Abra `http://localhost:8123` no próprio servidor, crie a conta e o token como acima.
+2. No SmartGuard, use o endereço `http://casa.local:8123`.
+3. Cadastre um sensor e, no Home Assistant, ligue o interruptor dele, como *Simular fumaça na cozinha*.
+
+Para apagar tudo: `docker rm -f casa-de-testes && sudo rm -r /tmp/casa-de-testes`.
 
 ## Incidentes e nota de risco
 

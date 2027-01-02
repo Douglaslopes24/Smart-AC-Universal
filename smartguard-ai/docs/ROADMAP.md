@@ -21,7 +21,7 @@ Cada fase é tratada como um projeto separado. Uma fase só termina quando os te
 | 3 | Gravação contínua e de eventos | **Concluída com vídeo simulado** |
 | 4 | Detecção e rastreamento | **Concluída com vídeo real de vigilância, sem placa de vídeo** |
 | 5 | Zonas inteligentes e comportamento | **Concluída, menos a manipulação de portas e fechaduras** |
-| 6 | Fogo, fumaça e água | Pendente |
+| 6 | Fogo, fumaça e água | **Concluída com vídeo real e sensores simulados** |
 | 7 | Motor de risco e incidentes | **Concluída com vídeo simulado, menos o peso da manipulação de portas** |
 | 8 | Telegram e WhatsApp | **Concluída com servidores de teste, falta uma conta real** |
 | 9 | Dashboard e interface completa | Pendente |
@@ -183,6 +183,34 @@ Testes: 756 no backend (9 deles com o modelo real), 113 no painel, 30 de ponta a
 - **Velocidade e distância são estimativas** e só ficam boas depois que a câmera viu algumas pessoas de corpo inteiro.
 - **Escalada** só é procurada em câmeras baixas ou pouco inclinadas, até cerca de 5 metros de altura, depois que elas aprendem o tamanho das pessoas. Desligue onde houver escada ou rampa que sobe em direção à câmera.
 - Objetos confundidos com pessoas pelo detector, como uma placa na calçada, também geram acontecimentos. Use uma zona ignorada.
+
+## Fase 6: fogo, fumaça e água
+
+O modelo foi treinado para este projeto com 36 mil fotos públicas e medido com vídeos que ele nunca viu: pessoas acendendo e apagando fogo, incêndios, enchentes e 4 horas de 24 câmeras de vigilância. Os sensores foram lidos de um Home Assistant de verdade, com sensores virtuais. **Falta validar com as câmeras do local e com um detector físico.** Este módulo não substitui detectores certificados.
+
+| Item | Estado | Prova |
+|---|---|---|
+| Detecção visual de fogo | Testado, com limite | Sensibilidade normal: avisou em 58% dos vídeos amadores e em 25% dos de 10 segundos. Alarme falso em 4 de 726 vídeos e em nenhuma das 4 horas de vigilância |
+| Detecção visual de fumaça | Testado, com limite | Avisou em 7 de 13 vídeos. Alarme falso em 3 de 87 e em nenhuma das 4 horas de vigilância |
+| Acúmulo de água | Testado, com limite | Avisou em 20 de 49 vídeos. Alarme falso em 3 de 679. Vem desligado |
+| Persistência e redução de falsos positivos | Testado | Cartaz com fogo, farol que cruza a imagem, lareira acesa há tempo, pessoa na frente de algo laranja e piscina: nenhum vira alerta |
+| Lugar do fogo, da fumaça ou da água na imagem | Testado | Marcado sobre o vídeo ao vivo e sobre a foto |
+| Sensores físicos pelo Home Assistant | Simulado | Home Assistant 2026.12 de verdade com sensores virtuais: fumaça, calor, gás, monóxido, temperatura, vazamento e inundação |
+| Sensor sem pilha ou sem notícia | Testado | Aparece como "Não responde". Nunca como normal |
+| Confirmação cruzada entre câmera e sensor | Testado | Só um sensor confirma. Duas câmeras não confirmam uma à outra |
+| Alerta prioritário com foto e vídeo | Testado | Do fogo na imagem ao aviso na tela, com o modelo de verdade e uma câmera simulada |
+| Quedas do serviço, do Home Assistant e do banco | Testado | O que estava acontecendo continua, sem repetir o aviso |
+
+Os números completos, com a margem de cada um e o que confunde o modelo, estão em [models/README.md](../models/README.md).
+
+### Limites conhecidos
+
+- **A câmera deixa passar parte dos fogos.** A sensibilidade "muita" acha mais (79% e 52%) e também se engana mais. Ajuste por câmera.
+- **O que só a câmera viu fica como "não confirmado"**, mesmo quando o nível é crítico.
+- **Fogo que já estava aceso quando a câmera foi ligada avisa uma vez** e, depois de meia hora no mesmo lugar, vira parte da cena.
+- **Água ao ar livre avisa em dia de chuva.** Ligue só onde o chão deve estar sempre seco.
+- Luminária, pôr do sol, luzes ao longe, neblina, vapor, neve e piso polido podem enganar. Uma zona ignorada resolve.
+- Cada sensor novo do Home Assistant precisa ser cadastrado uma vez, com o lugar onde está.
 
 ## Fase 7: motor de risco e incidentes
 

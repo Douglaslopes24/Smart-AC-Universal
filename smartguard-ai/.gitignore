@@ -6,6 +6,8 @@ __pycache__/
 node_modules/
 frontend/dist/
 models/*.onnx
+# Treinado para este projeto, com licença que permite distribuir (models/README.md).
+!models/ambiente-*.onnx
 models/*.pt
 models/*.tflite
 /data/

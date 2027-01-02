@@ -48,6 +48,7 @@ RUN /opt/uv/bin/uv sync --frozen --no-dev --no-install-project --extra vision
 FROM runtime AS vision
 COPY --from=build-vision /opt/venv /opt/venv
 COPY --from=models /models /models
+COPY models/ambiente-* /models/
 CMD ["python", "-m", "backend.workers", "vision"]
 
 FROM vision AS vision-intel
@@ -63,4 +64,5 @@ RUN /opt/uv/bin/uv sync --frozen --no-dev --no-install-project --extra nvidia
 FROM runtime AS vision-nvidia
 COPY --from=build-nvidia /opt/venv /opt/venv
 COPY --from=models /models /models
+COPY models/ambiente-* /models/
 CMD ["python", "-m", "backend.workers", "vision"]

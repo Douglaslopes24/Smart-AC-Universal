@@ -110,9 +110,9 @@ class CameraSurroundings:
         self, hazard: Hazard, watching: Watching, size: tuple[int, int], opinions: Any, demand: Demand, at: float
     ) -> Region | None:
         """Junta a opinião nova com as anteriores. Devolve a região que é motivo de alerta agora."""
-        watching.field.update(size, opinions, at, MODULES[hazard].TIMING, demand)
+        regions = watching.field.update(size, opinions, at, MODULES[hazard].TIMING, demand)
         needed = demand.to_continue() if watching.on else demand
-        region = joined([item for item in watching.field.regions() if item.meets(needed, at)])
+        region = joined([item for item in regions if item.meets(needed, at)])
         was, watching.on = watching.on, region is not None
         if region is None:
             entry = self.memory.ledger.entries.get(f"{hazard}::")

@@ -239,6 +239,19 @@ Uma queda no instante exato entre o envio e a anotação pode repetir uma mensag
 
 **Quem pode responder.** Os botões do Telegram só valem para quem está cadastrado, pode responder e recebeu aquele incidente. A conferência feita pelo celular entra no histórico com o nome da pessoa. Um desconhecido que escreve para o robô não recebe nem o nome do local.
 
+### 6.15 Como fogo, fumaça e água são percebidos
+O modelo olha uma imagem por vez e erra de vez em quando. Um alerta exige mais do que uma imagem.
+
+1. **Uma imagem a cada 3 segundos** enquanto não há nada, e uma por segundo assim que algo aparece. O modelo responde, para cada pedaço de 16 pontos, qual a certeza de fogo, de fumaça e de água.
+2. **Uma mancha vale mais do que um ponto.** Cada resposta é misturada com a média do que há em volta. Uma chama é uma mancha. Um engano costuma ser um ponto isolado.
+3. **Cada pedaço escuta os vizinhos.** Uma chama balança, e o modelo a vê ora em um pedaço, ora no do lado. Sem essa tolerância, a contagem recomeçava a cada balanço e o fogo não virava alerta.
+4. **Precisa continuar no lugar.** Por 4 segundos no caso do fogo, 8 no da fumaça e 2 minutos no da água, na sensibilidade normal. Um farol que cruza a imagem também passa de um pedaço para o outro, mas vai embora. A chama volta.
+5. **Fogo e fumaça precisam se mexer o tempo todo.** Um cartaz com fogo não se mexe. Alguém que passa na frente de um cone laranja agita a imagem só por um instante.
+6. **O que está sempre lá deixa de ser novidade.** Depois de meia hora, uma lareira vira parte da cena, e um fogo fora dela continua sendo avisado. Água que já estava lá quando a câmera foi ligada, como a de uma piscina, não é alagamento.
+7. **A câmera suspeita e o sensor confirma.** O que só a câmera viu fica como suspeita, mesmo quando é crítico. Duas câmeras podem se enganar pelo mesmo motivo, como a neblina, e por isso não confirmam uma à outra.
+
+Cada perigo é um módulo independente (`fire`, `smoke`, `water`), com os próprios tempos e limites. O `vision` só conta o que viu. Quem decide é o `engine`, que não abre imagem nenhuma. Os limites foram escolhidos com metade dos vídeos de medida, e as taxas publicadas em `models/README.md` vieram da outra metade.
+
 ## 7. Modelo de dados
 
 | Grupo | Tabelas |

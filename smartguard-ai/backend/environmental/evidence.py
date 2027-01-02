@@ -14,12 +14,20 @@ from backend.environmental.judgement import Demand
 # (posição na grade, certeza de 0 a 1, quanto esse pedaço da imagem se mexe)
 Opinion = tuple[int, float, float]
 
+_NOTHING = (0.0, 0.0)
+# Mexer muito não conta mais do que isto, em vezes o que foi pedido: quem passa na frente agita a imagem bem mais do
+# que uma chama, e não pode valer como uma chama que dura.
+_ENOUGH = 2.0
 # Abaixo disto, um pedaço não conta mais nada e é esquecido.
 _TRACE = 0.05
 # Para deixar de contar, o indício precisa cair bem abaixo do que foi preciso para começar: uma chama pisca.
 _RELEASE = 0.6
 # Intervalo mais longo que isto entre duas imagens conta como este tanto: a câmera pode ter ficado sem ser vista.
 _LONGEST_STEP = 10.0
+# Quantos pedaços o centro de uma mancha pode balançar sem deixar de ser a mesma, no mesmo lugar.
+_SWAY = 1.5
+# Um pedaço ainda mostra o perigo enquanto o que aparece nele for ao menos esta parte do que aparece em volta.
+_REMAINS = 0.7
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,15 +46,24 @@ class Timing:
 
 @dataclass(slots=True)
 class Spot:
-    """Um pedaço da imagem onde o perigo apareceu."""
+    """Um pedaço da imagem onde o perigo apareceu, ou que fica ao lado de onde ele apareceu."""
 
+    # O indício daqui e dos vizinhos, e só o daqui.
     now: float = 0.0
+    own: float = 0.0
     stir: float = 0.0
     # De 0 a 1. A partir da metade, o que aparece aqui é costume.
     usual: float = 0.0
-    # Desde quando o indício passa do mínimo, e desde quando é forte.
+    # Desde quando o indício passa do mínimo, desde quando é forte, e desde quando se mexe o bastante.
     since: float | None = None
     strong: float | None = None
+    moving: float | None = None
+    # Onde era o centro da mancha quando este pedaço ficou forte, em pedaços.
+    centre: tuple[float, float] = (0.0, 0.0)
+
+    def stayed(self, centre: tuple[float, float]) -> bool:
+        """O perigo continua aqui, ou balançou em volta sem ir embora."""
+        return self.own >= _REMAINS * self.now or math.dist(self.centre, centre) <= _SWAY
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,12 +78,20 @@ class Region:
     stir: float
     # Desde quando é forte em algum pedaço. Se não é em nenhum, desde quando aparece.
     since: float
+    # Desde quando se mexe o bastante.
+    moving: float | None = None
 
     def meets(self, demand: Demand, at: float) -> bool:
         return (
             self.peak >= demand.peak and self.stir >= demand.stir and self.area >= demand.area
-            and at - self.since >= demand.seconds
+            and at - self.since >= demand.seconds and self._moved(demand, at)
         )  # fmt: skip
+
+    def _moved(self, demand: Demand, at: float) -> bool:
+        """Uma chama se mexe o tempo todo. Alguém que passa na frente de um cone laranja, só por um instante."""
+        if not demand.stir or not demand.seconds:
+            return True
+        return self.moving is not None and at - self.moving >= demand.seconds
 
 
 def _held(since: float | None, value: float, threshold: float, at: float) -> float | None:
@@ -88,23 +113,27 @@ class Field:
 
     def update(
         self, size: tuple[int, int], opinions: Iterable[Opinion], at: float, timing: Timing, demand: Demand
-    ) -> None:
+    ) -> list[Region]:
+        """Junta uma opinião nova. Devolve o que está presente e é novidade, do maior indício para o menor."""
         if size != self.size or at < self.at - 1:
             # Outra resolução, ou o relógio voltou: as posições e os tempos guardados não servem mais.
             self.size, self.spots, self.began, self.at = size, {}, at, 0.0
         step = min(max(at - self.at, 0.0), _LONGEST_STEP) if self.at else 1.0
         self.at = at
         gain = 1 - math.exp(-step / timing.settle)
-        seen = {index: (score, stir) for index, score, stir in opinions}
+        here = {index: (score, stir) for index, score, stir in opinions}
+        seen = self._spread(here)
         for index in seen.keys() - self.spots.keys():
             self.spots[index] = Spot()
         learning = at - self.began < timing.learn_first
         for index, spot in [*self.spots.items()]:
-            score, stir = seen.get(index, (0.0, 0.0))
+            score, stir = seen.get(index, _NOTHING)
             spot.now += gain * (score - spot.now)
-            spot.stir += gain * (stir - spot.stir)
+            spot.own += gain * (here.get(index, _NOTHING)[0] - spot.own)
+            spot.stir += gain * (min(stir, _ENOUGH * demand.stir or stir) - spot.stir)
             spot.since = _held(spot.since, spot.now, demand.floor, at)
             spot.strong = _held(spot.strong, spot.now, demand.peak, at)
+            spot.moving = _held(spot.moving, spot.stir, demand.stir, at)
             if spot.since is not None:
                 # Chega à metade, que é o costume, no tempo pedido.
                 spot.usual = 1.0 if learning else min(1.0, spot.usual + step / (2 * timing.habit))
@@ -112,22 +141,30 @@ class Field:
                 spot.usual = max(0.0, spot.usual - step / (2 * timing.forget))
                 if spot.now < _TRACE and not spot.usual:
                     del self.spots[index]
+        return sorted((self._region(group) for group in self._groups()), key=lambda region: -region.peak)
 
-    def regions(self) -> list[Region]:
-        """O que está presente e é novidade, do maior indício para o menor."""
+    def _spread(self, here: dict[int, tuple[float, float]]) -> dict[int, tuple[float, float]]:
+        """Cada pedaço escuta também os vizinhos: uma chama balança, e o modelo a vê ora em um, ora no do lado."""
+        seen: dict[int, tuple[float, float]] = {}
+        for index, (score, stir) in here.items():
+            for near in self._around(index):
+                known = seen.get(near, _NOTHING)
+                seen[near] = (max(known[0], score), max(known[1], stir))
+        return seen
+
+    def _groups(self) -> Iterator[list[int]]:
+        """Os pedaços presentes que são novidade, separados em manchas."""
         present = {index for index, spot in self.spots.items() if spot.since is not None}
         usual = {index for index, spot in self.spots.items() if spot.usual >= 0.5}
         # A borda do que é costume também é: a chama de uma lareira não fica sempre do mesmo tamanho.
         left = {index for index in present - usual if not usual or usual.isdisjoint(self._around(index))}
-        found = []
         while left:
             group = [left.pop()]
             for index in group:
                 near = left.intersection(self._around(index))
                 left -= near
                 group += near
-            found.append(self._region(group))
-        return sorted(found, key=lambda region: -region.peak)
+            yield group
 
     def accustomed(self) -> bool:
         """Continua aparecendo com força, mas em um lugar que já é costume."""
@@ -142,22 +179,32 @@ class Field:
 
     def _region(self, group: list[int]) -> Region:
         width, height = self.size
-        columns, rows = [i % width for i in group], [i // width for i in group]
         spots = [self.spots[i] for i in group]
+        # O contorno é de onde aparece mesmo, sem a margem dos vizinhos.
+        clear = [i for i, spot in zip(group, spots, strict=True) if spot.own >= spot.now / 2] or group
+        columns, rows = [i % width for i in clear], [i // width for i in clear]
         weight = sum(spot.now for spot in spots)
+        centre = (sum(columns) / len(clear), sum(rows) / len(clear))
+        strong = [spot for spot in spots if spot.strong is not None]
+        for spot in strong:
+            if spot.strong == self.at:
+                spot.centre = centre
+        if strong:
+            # O tempo só conta onde o perigo ficou. Um farol que cruza a imagem não fica em lugar nenhum.
+            since = min((spot.strong for spot in strong if spot.stayed(centre)), default=self.at)
+        else:
+            since = min(spot.since for spot in spots)
         box = [
             min(columns) / width, min(rows) / height,
             (max(columns) + 1 - min(columns)) / width, (max(rows) + 1 - min(rows)) / height,
         ]  # fmt: skip
         return Region(
             box=[round(value, 4) for value in box],
-            area=len(group) / (width * height),
+            area=len(clear) / (width * height),
             peak=max(spot.now for spot in spots),
             stir=sum(spot.stir * spot.now for spot in spots) / weight if weight else 0.0,
-            since=min(
-                [spot.strong for spot in spots if spot.strong is not None]
-                or [spot.since for spot in spots if spot.since is not None]
-            ),
+            since=since,
+            moving=min((spot.moving for spot in strong or spots if spot.moving is not None), default=None),
         )
 
 
@@ -190,4 +237,5 @@ def joined(regions: list[Region]) -> Region | None:
         peak=max(region.peak for region in regions),
         stir=sum(region.stir * region.area for region in regions) / area,
         since=min(region.since for region in regions),
+        moving=min((region.moving for region in regions if region.moving is not None), default=None),
     )
