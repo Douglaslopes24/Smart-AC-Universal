@@ -12,6 +12,7 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -33,6 +34,7 @@ from backend.notifications.planner import Planner
 from backend.notifications.policy import AlertSettings
 from backend.notifications.watch import Watch
 from backend.notifications.whatsapp import TemplateRefusedError
+from backend.recorder import moments
 from backend.system import settings as system_settings
 from backend.workers.base import Worker
 
@@ -73,7 +75,10 @@ class NotifierWorker(Worker):
         self.http = httpx.AsyncClient(limits=httpx.Limits(max_connections=20))
         self.outbox = Outbox(self.db, self.bus)
         self.planner = Planner(self.db, self.redis)
-        self.desk = MediaDesk(settings.data_dir, Path(tempfile.gettempdir()) / f"alertas-{uuid.uuid4().hex[:8]}")
+        self.desk = MediaDesk(
+            settings.data_dir, Path(tempfile.gettempdir()) / f"alertas-{uuid.uuid4().hex[:8]}",
+            partial(moments.find, self.db, settings.data_dir),
+        )  # fmt: skip
         self.composer = Composer(self.db, self.redis, self.desk, settings.go2rtc_rtsp_url)
         self.watch = Watch(self.db, self.redis)
         common = (settings, self.db, self.redis, self.bus, self.http)

@@ -49,16 +49,16 @@ function Found({ value, onPick }: { value: string; onPick: (chat: TelegramChat) 
   const name = useId()
   const now = useNow()
   const { data } = useTelegramChats()
-  const known = useRef<Set<string> | null>(null)
+  const known = useRef<Map<string, string | null> | null>(null)
   const latest = useRef(onPick)
   useEffect(() => {
     latest.current = onPick
   })
   useEffect(() => {
     if (!data) return
-    // Quem acabou de abrir o robô por este formulário é, quase sempre, quem está sendo cadastrado.
-    const fresh = known.current && data.find((chat) => chat.invited && !chat.recipient_id && !known.current!.has(chat.id))
-    known.current = new Set(data.filter((chat) => chat.invited).map((chat) => chat.id))
+    // Quem acaba de abrir o robô por este formulário é, quase sempre, quem está sendo cadastrado. Pode já ter aberto antes.
+    const fresh = known.current && data.find((chat) => chat.invited_at && !chat.recipient_id && known.current!.get(chat.id) !== chat.invited_at)
+    known.current = new Map(data.map((chat) => [chat.id, chat.invited_at]))
     if (fresh) latest.current(fresh)
   }, [data])
   if (!data?.length)

@@ -7,6 +7,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from backend.cameras.media import CameraUnreachableError
@@ -27,50 +28,69 @@ _KEEP_SECONDS = 3600
 # A pasta temporária fica na memória do servidor.
 _MOST_BYTES = 120 * 1024**2
 _COLORS = {"critical": "0xE5484D", "suspect": "0xE8833A", "attention": "0xE2B53E", "info": "0x5B8DEF"}
-# A partir de quantas vezes vale mostrar a pessoa ampliada.
-_WORTH = 1.5
+# A partir de quantas vezes vale mostrar a pessoa ampliada. Mais do que três só borra.
+_WORTH, _MOST_ZOOM = 1.5, 3.0
+# Diz onde está, na gravação de uma câmera, a imagem de um instante: o arquivo e a posição dentro dele.
+type Find = Callable[[uuid.UUID, datetime], Awaitable[tuple[Path, float] | None]]
 
 
 class MediaDesk:
     """Prepara os arquivos em uma pasta temporária, uma vez para todos os destinatários."""
 
-    def __init__(self, data_dir: Path, work: Path) -> None:
+    def __init__(self, data_dir: Path, work: Path, find: Find) -> None:
         self.data_dir = data_dir
         self.work = work
+        self.find = find
         self._making: dict[str, asyncio.Lock] = {}
 
     def folder(self, clip: Clip) -> Path:
         return self.data_dir / clip_folder(clip.id, clip.created_at)
 
-    async def photo(self, event: BehaviorEvent, clip: Clip | None, track: ObjectTrack | None) -> Path | None:
-        """A imagem do momento, com quem interessa marcado e ampliado. Nula se ainda não existe nenhuma."""
-        scene = await self._scene(event, clip) if clip else None
-        if scene:
-            name = f"{event.id}-{scene.stat().st_mtime_ns}.jpg"
-            return await self._once(name, lambda path: self._mark(scene, path, event.box, event.level))
-        if track is not None and track.photo:
-            alone = self.data_dir / photo_path(track.id, track.camera_id, track.started_at)
-            if alone.exists():
-                return alone
-        # De outro instante, mas do mesmo lugar: melhor que nada, e sem apontar ninguém.
-        other = self.folder(clip) / "photo.jpg" if clip else None
-        if other is None or not other.exists():
-            return None
-        return await self._once(
-            f"{event.id}-{other.stat().st_mtime_ns}-other.jpg",
-            lambda path: self._mark(other, path, None, event.level),
-        )
+    async def scene(self, event: BehaviorEvent, clip: Clip | None) -> Path | None:
+        """A câmera inteira no instante do acontecimento, com quem interessa marcado e ampliado.
 
-    async def _scene(self, event: BehaviorEvent, clip: Clip) -> Path | None:
-        """A câmera inteira no instante do acontecimento. O vídeo pode ser dividido com outro, de outra hora."""
-        folder = self.folder(clip)
-        photo = folder / "photo.jpg"
-        if abs(event.occurred_at - clip.occurred_at) <= SAME_MOMENT:
-            return photo if photo.exists() and not (folder / AFTERWARDS).exists() else None
-        if clip.status != "ready" or clip.missing_ms:
+        Nula enquanto a imagem não chegou ao disco.
+        """
+        picture = await self._moment(event, clip)
+        if picture is None:
             return None
-        at = (event.occurred_at - clip.started_at).total_seconds()
-        return await self._once(f"{event.id}-scene.jpg", lambda path: _still(folder / "video.mp4", path, at))
+        name = f"{event.id}-{picture.stat().st_mtime_ns}.jpg"
+        return await self._once(name, lambda path: self._mark(picture, path, event.box, event.level))
+
+    async def around(
+        self, event: BehaviorEvent, clip: Clip | None, track: ObjectTrack | None,
+        live: Callable[[], Awaitable[Path | None]],
+    ) -> Path | None:  # fmt: skip
+        """Sem gravação do instante: o lugar perto dele ou agora, e em um canto quem foi visto."""
+        alone = self.data_dir / photo_path(track.id, track.camera_id, track.started_at) if track else None
+        if alone is not None and not alone.exists():
+            alone = None
+        place = self.folder(clip) / "photo.jpg" if clip else None
+        if place is None or not place.exists():
+            place = await live()
+        if place is None:
+            return alone
+        # De outro instante: não aponta ninguém.
+        name = f"{event.id}-{place.stat().st_mtime_ns}-other.jpg"
+        return await self._once(name, lambda path: self._mark(place, path, None, event.level, alone)) or alone
+
+    async def _moment(self, event: BehaviorEvent, clip: Clip | None) -> Path | None:
+        """A imagem sem marcas. O vídeo pode ser dividido com outro acontecimento, e a foto dele é daquela hora."""
+        at, name = event.occurred_at, f"{event.id}-scene.jpg"
+        if clip is not None:
+            folder = self.folder(clip)
+            if abs(at - clip.occurred_at) <= SAME_MOMENT:
+                photo = folder / "photo.jpg"
+                if photo.exists() and not (folder / AFTERWARDS).exists():
+                    return photo
+            elif clip.status == "ready" and not clip.missing_ms:
+                offset = (at - clip.started_at).total_seconds()
+                return await self._once(name, lambda path: _still(folder / "video.mp4", path, offset))
+        # O vídeo do acontecimento demora quase um minuto, mas este instante já pode estar na gravação.
+        found = await self.find(event.camera_id, at) if event.camera_id else None
+        if found is None:
+            return None
+        return await self._once(name, lambda path: _still(found[0], path, found[1], indexed=False))
 
     async def live(self, name: str, take: Callable[[], Awaitable[bytes]]) -> Path | None:
         """Uma foto de agora, direto da câmera. ``name`` muda a cada vez que ela precisa ser nova."""
@@ -100,12 +120,21 @@ class MediaDesk:
                     partial.unlink(missing_ok=True)
         return target if target.exists() else None
 
-    async def _mark(self, scene: Path, target: Path, box: Sequence[float] | None, level: str) -> bool:
-        size = await _size(scene)
+    async def _mark(
+        self, scene: Path, target: Path, box: Sequence[float] | None, level: str, alone: Path | None = None
+    ) -> bool:
+        """``alone`` é uma foto só da pessoa, que vai para um canto da imagem."""
+        size, other = await _size(scene), await _size(alone) if alone else None
         if size is None:
             return False
-        code, _, err = await _ffmpeg("-i", str(scene), "-filter_complex", marked(size, box, _COLORS[level]),
-                                     "-frames:v", "1", "-q:v", "4", str(target), seconds=20)  # fmt: skip
+        color = _COLORS[level]
+        pictures, steps = [scene], marked(size, box, color)
+        if alone and other:
+            pictures, steps = [scene, alone], beside(size, other, color)
+        sources = [part for picture in pictures for part in ("-i", str(picture))]
+        code, _, err = await _ffmpeg(
+            *sources, "-filter_complex", steps, "-frames:v", "1", "-q:v", "4", str(target), seconds=20
+        )
         if code != 0:
             logger.warning("A foto do alerta não pôde ser preparada: %s", err.strip())
             return False
@@ -162,16 +191,38 @@ class MediaDesk:
                 self._making.pop(file.name, None)
 
 
+def _fit(size: tuple[int, int]) -> tuple[int, int, int]:
+    """Largura, altura e espessura do contorno na imagem que vai para o celular."""
+    width, height = size
+    wide = min(_WIDTH, width) // 2 * 2
+    return wide, round(height * wide / width / 2) * 2, max(2, round(wide / 400))
+
+
+def _enlarge(zoom: float, across: int, down: int, line: int, color: str) -> str:
+    return (
+        f"scale={across * zoom:.0f}:{down * zoom:.0f}:flags=lanczos,"
+        f"pad=iw+{2 * line}:ih+{2 * line}:{line}:{line}:{color}"
+    )
+
+
+def beside(size: tuple[int, int], alone: tuple[int, int], color: str) -> str:
+    """Os passos do FFmpeg para pôr a foto de quem foi visto no canto de uma imagem do lugar."""
+    wide, tall, line = _fit(size)
+    zoom = min(_MOST_ZOOM, 0.56 * tall / alone[1], 0.36 * wide / alone[0])
+    return (
+        f"[0]scale={wide}:{tall}[place];[1]{_enlarge(zoom, *alone, line, color)}[person];"
+        f"[place][person]overlay=W-w-{2 * line}:H-h-{2 * line}"
+    )
+
+
 def marked(size: tuple[int, int], box: Sequence[float] | None, color: str) -> str:
     """Os passos do FFmpeg: um contorno em quem interessa e, se aparece pequeno, ele ampliado em um canto."""
     width, height = size
-    wide = min(_WIDTH, width) // 2 * 2
-    tall = round(height * wide / width / 2) * 2
+    wide, tall, line = _fit(size)
     shrink = f"scale={wide}:{tall}"
     if not box:
         return shrink
     x, y, w, h = (value * side for value, side in zip(box, (wide, tall) * 2, strict=True))
-    line = max(2, round(wide / 400))
     outline = f"{shrink},drawbox={x:.0f}:{y:.0f}:{max(w, 8):.0f}:{max(h, 8):.0f}:{color}:{line}"
 
     # O recorte sai da imagem original, que pode ter bem mais detalhe do que a que vai na mensagem.
@@ -184,19 +235,17 @@ def marked(size: tuple[int, int], box: Sequence[float] | None, color: str) -> st
     )  # fmt: skip
     across, down = max(right - left, 8), max(bottom - top, 8)
     left, top = min(left, width - across), min(top, height - down)
-    # Quantas vezes o tamanho original. Mais do que três só borra.
-    zoom = min(3.0, 0.56 * tall / down, 0.36 * wide / across)
+    # Quantas vezes o tamanho original.
+    zoom = min(_MOST_ZOOM, 0.56 * tall / down, 0.36 * wide / across)
     if zoom * width / wide < _WORTH:
         return outline
     gap = 2 * line
     # No canto mais longe da pessoa, para não cobrir o que ela faz.
     at_x = f"W-w-{gap}" if x + w / 2 < wide / 2 else gap
     at_y = f"H-h-{gap}" if y + h / 2 < tall / 2 else gap
-    large = f"{across * zoom:.0f}:{down * zoom:.0f}"
     return (
-        f"split[a][b];[b]crop={across}:{down}:{left}:{top},scale={large}:flags=lanczos,"
-        f"pad=iw+{2 * line}:ih+{2 * line}:{line}:{line}:{color}[zoom];[a]{outline}[all];"
-        f"[all][zoom]overlay={at_x}:{at_y}"
+        f"split[a][b];[b]crop={across}:{down}:{left}:{top},{_enlarge(zoom, across, down, line, color)}[zoom];"
+        f"[a]{outline}[all];[all][zoom]overlay={at_x}:{at_y}"
     )
 
 
@@ -207,10 +256,11 @@ async def _ffmpeg(*args: str, seconds: float) -> tuple[int, bytes, str]:
     )
 
 
-async def _still(video: Path, target: Path, at: float) -> bool:
-    code, _, _ = await _ffmpeg(
-        "-ss", f"{max(0, at - 0.05):.3f}", "-i", str(video), "-frames:v", "1", "-q:v", "3", str(target), seconds=30
-    )
+async def _still(video: Path, target: Path, at: float, *, indexed: bool = True) -> bool:
+    """Em um pedaço da gravação, sem índice, é preciso passar por todas as imagens até o instante."""
+    skip, source = ("-ss", f"{max(0, at - 0.05):.3f}"), ("-i", str(video))
+    steps = (*skip, *source) if indexed else (*source, *skip)
+    code, _, _ = await _ffmpeg(*steps, "-frames:v", "1", "-q:v", "3", str(target), seconds=30)
     return code == 0
 
 

@@ -849,8 +849,8 @@ export interface TelegramChat {
   name: string
   group: boolean
   username: string | null
-  /** Abriu o robô pelo endereço mostrado no painel. */
-  invited: boolean
+  /** Quando abriu o robô pelo endereço mostrado no painel, se foi por ele. */
+  invited_at: string | null
   at: string
   recipient_id: string | null
 }

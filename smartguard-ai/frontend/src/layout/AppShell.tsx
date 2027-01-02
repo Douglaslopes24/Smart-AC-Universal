@@ -27,7 +27,10 @@ function useVisibleItems(): NavItem[] {
 
 /** Quantos incidentes sérios esperam por quem pode conferir. Aparece ao lado do menu deles. */
 function useWaiting(): string | null {
-  const count = useRiskNow(useCan()('incidents.review')).data?.pending
+  const reviews = useCan()('incidents.review')
+  // O painel inicial lê o mesmo dado para todos. Quem não confere incidentes não tem o que fazer com este número.
+  const { data } = useRiskNow(reviews)
+  const count = reviews ? data?.pending : 0
   return count ? (count > 99 ? '99+' : String(count)) : null
 }
 

@@ -15,11 +15,11 @@ from backend.core.clock import utcnow
 from backend.core.ids import uuid7
 from backend.database.models import Clip, ObjectTrack
 from backend.notifications import media
-from backend.notifications.media import MediaDesk, marked
+from backend.notifications.media import MediaDesk, beside, marked
 from backend.recorder.files import AFTERWARDS, clip_folder
 from backend.tracking.files import photo_path
 from tests.fakes.forms import mp4_boxes
-from tests.media import brightness, brightness_at
+from tests.media import brightness, brightness_at, record, reopen
 from tests.test_behavior_api import happened
 
 pytestmark = pytest.mark.media
@@ -67,9 +67,13 @@ def footage(tmp_path_factory) -> Path:
     return folder
 
 
+async def nowhere(*_) -> None:
+    """Não há gravação do instante."""
+
+
 @pytest.fixture
 def desk(tmp_path) -> MediaDesk:
-    return MediaDesk(tmp_path / "data", tmp_path / "work")
+    return MediaDesk(tmp_path / "data", tmp_path / "work", nowhere)
 
 
 def clip_at(desk: MediaDesk, footage: Path, at, **changes) -> Clip:
@@ -92,7 +96,7 @@ def clip_at(desk: MediaDesk, footage: Path, at, **changes) -> Clip:
 async def test_the_person_is_outlined_and_enlarged(desk, footage):
     at = START + timedelta(seconds=8)
     clip = clip_at(desk, footage, at)
-    photo = await desk.photo(happened(clip.camera_id, at, box=BOX, level="critical"), clip, None)
+    photo = await desk.scene(happened(clip.camera_id, at, box=BOX, level="critical"), clip)
     (stream,) = probe(photo)
     assert (stream["width"], stream["height"]) == (1280, 720)
     assert reddish(pixel(photo, 0.125, 0.4005))  # em cima da pessoa
@@ -118,31 +122,78 @@ async def test_another_moment_of_the_same_video_has_its_own_photo(desk, footage)
     """O vídeo é dividido com um acontecimento de 6 segundos antes, e a foto do clipe é daquele."""
     clip = clip_at(desk, footage, START + timedelta(seconds=5))
     event = happened(clip.camera_id, START + timedelta(seconds=11), box=BOX)
-    photo = await desk.photo(event, clip, None)
+    photo = await desk.scene(event, clip)
     assert abs(brightness(photo) - brightness_at(11)) < 12
     assert (
         reddish(pixel(photo, 0.125, 0.4005)) or pixel(photo, 0.125, 0.4005)[0] > 200
     )  # laranja, o nível é suspeito
 
 
-async def test_a_photo_taken_late_points_at_nobody(desk, footage):
-    at = START + timedelta(seconds=8)
-    clip = clip_at(desk, footage, at, status="waiting")
+async def test_a_moment_of_a_video_not_ready_comes_out_of_the_recording(desk, footage, tmp_path):
+    """O vídeo é dividido com um acontecimento de antes e só fica pronto depois. A cena deste já está no disco."""
+    clip = clip_at(desk, footage, START + timedelta(seconds=5), status="waiting")
+    (segment,) = record(tmp_path, clip.camera_id, START, 12, each=12)
+    opened, asked = reopen(tmp_path, segment), []
+
+    async def find(camera, moment):
+        asked.append((camera, moment))
+        return opened, (moment - START).total_seconds()
+
+    event = happened(clip.camera_id, START + timedelta(seconds=8.7), box=BOX)
+    desk.find = find
+    photo = await desk.scene(event, clip)
+    assert asked == [(clip.camera_id, event.occurred_at)]
+    # Longe do contorno e da pessoa ampliada. O instante pedido, e não o do quadro-chave seguinte.
+    corner = tmp_path / "canto.jpg"
+    ffmpeg("-i", photo, "-vf", "crop=iw/3:ih/5:iw/3:0", corner)
+    assert abs(brightness(corner) - brightness_at(8.7)) <= 2.5
+    # Uma foto tirada depois não serve para apontar: a da gravação, sim.
     (desk.folder(clip) / AFTERWARDS).touch()
-    photo = await desk.photo(happened(clip.camera_id, at, box=BOX, level="critical"), clip, None)
-    assert photo.name.endswith("-other.jpg")
-    assert not reddish(pixel(photo, 0.125, 0.4005))
+    same = happened(clip.camera_id, clip.occurred_at, box=BOX)
+    assert await desk.scene(same, clip) is not None and asked[-1][1] == clip.occurred_at
+    desk.find = nowhere
+    assert await desk.scene(happened(clip.camera_id, clip.occurred_at, box=BOX), clip) is None
 
 
-async def test_without_the_scene_the_picture_of_the_person_is_used(desk, footage):
-    at, camera = START + timedelta(seconds=8), uuid7()
+async def test_without_the_moment_the_place_and_the_person_go_together(desk, footage, tmp_path):
+    at, camera, asked = START + timedelta(seconds=8), uuid7(), []
     track = ObjectTrack(id=uuid7(), camera_id=camera, started_at=at, photo=True)
-    event = happened(camera, at, box=BOX)
-    assert await desk.photo(event, None, track) is None
+    event = happened(camera, at, box=BOX, level="critical")
+    now = tmp_path / "agora.jpg"
+    ffmpeg("-i", footage / "video.mp4", "-frames:v", "1", now)
+
+    async def live() -> Path | None:
+        asked.append(1)
+        return now if now.exists() else None
+
+    # Só o lugar, como está agora, sem apontar ninguém.
+    place = await desk.around(event, None, track, live)
+    assert not reddish(pixel(place, 0.125, 0.4005))
+    # Com a foto de quem foi visto, ela vai grande para o canto, e o resto da imagem é o lugar.
     alone = desk.data_dir / photo_path(track.id, camera, at)
     alone.parent.mkdir(parents=True)
-    ffmpeg("-i", footage / "video.mp4", "-frames:v", "1", "-vf", "crop=100:300", alone)
-    assert await desk.photo(event, None, track) == alone
+    ffmpeg("-i", footage / "video.mp4", "-frames:v", "1", "-vf", "crop=40:60,negate", alone)
+    os.utime(now, (1, 1))
+    both = await desk.around(event, None, track, live)
+    (stream,) = probe(both)
+    assert (stream["width"], stream["height"]) == (1280, 720)
+    assert pixel(both, 0.5, 0.5)[0] < 60 and pixel(both, 0.95, 0.9)[0] > 180
+    assert reddish(pixel(both, 1 - 7.5 / 1280, 0.9))
+    # A câmera não respondeu: fica a pessoa. Sem ela, nada.
+    now.unlink()
+    assert await desk.around(event, None, track, live) == alone
+    assert await desk.around(event, None, None, live) is None
+    # Havendo uma foto do mesmo lugar, a câmera nem é procurada.
+    clip, asked[:] = clip_at(desk, footage, START + timedelta(seconds=5), camera_id=camera), []
+    assert await desk.around(event, clip, None, live) is not None and not asked
+
+
+def test_the_person_beside_the_place_fits_in_the_picture():
+    for alone in ((35, 63), (400, 900), (900, 200), (8, 8)):
+        scale = beside((768, 576), alone, "red").split("[1]scale=")[1].split(":flags")[0]
+        width, height = map(int, scale.split(":"))
+        assert width <= 768 * 0.361 and height <= 576 * 0.561
+        assert max(width / alone[0], height / alone[1]) <= 3.05
 
 
 async def test_everybody_shares_the_same_file(desk, footage, monkeypatch):
@@ -155,7 +206,7 @@ async def test_everybody_shares_the_same_file(desk, footage, monkeypatch):
         return await run(*args, **options)
 
     monkeypatch.setattr(media, "_ffmpeg", counted)
-    photos = await asyncio.gather(*(desk.photo(event, clip, None) for _ in range(5)))
+    photos = await asyncio.gather(*(desk.scene(event, clip) for _ in range(5)))
     assert len({str(photo) for photo in photos}) == 1
     assert len(calls) == 1
 
@@ -195,7 +246,7 @@ async def test_what_can_not_be_prepared_is_not_sent(desk, footage):
     clip = clip_at(desk, footage, at)
     event = happened(clip.camera_id, at, box=BOX)
     (desk.folder(clip) / "photo.jpg").write_bytes(b"lixo")
-    assert await desk.photo(event, clip, None) is None
+    assert await desk.scene(event, clip) is None
     (desk.folder(clip) / "video.mp4").unlink()
     (desk.folder(clip) / "video.mp4").write_bytes(b"lixo")
     assert await desk.video(event, clip) is None

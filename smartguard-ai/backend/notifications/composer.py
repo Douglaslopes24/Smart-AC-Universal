@@ -31,8 +31,10 @@ from backend.system import settings as system_settings
 
 logger = logging.getLogger(__name__)
 
-# A foto de um acontecimento fica pronta em um ou dois segundos. O alerta não espera mais do que isto por ela.
+# A cena de um acontecimento chega ao disco em um ou dois segundos. O alerta não espera mais do que isto por ela.
 PHOTO_WITHIN = timedelta(seconds=10)
+# Até quando a câmera de agora ainda mostra, mais ou menos, o que aconteceu.
+_STILL_THERE = timedelta(minutes=1)
 # Os níveis em que a mensagem chega sem tocar.
 _SILENT = ("info", "attention")
 PAUSE_MINUTES = 60
@@ -118,15 +120,7 @@ class Composer:
             settings = await system_settings.load(session, "alerts", AlertSettings)
             place = await self._place(session)
         reason = cast(Reason, row.details.get("reason", "first"))
-        photo = None
-        if recipient.photo:
-            if reason == "again" and lead.active and lead.camera_id:
-                # Interessa como está agora, e não como estava quando começou.
-                photo = await self._live(lead.camera_id, str(row.id))
-            photo = photo or await self.desk.photo(lead, clip, track)
-            coming = clip is not None and clip.status in ("waiting", "processing")
-            if photo is None and coming and now < max(lead.occurred_at, row.created_at) + PHOTO_WITHIN:
-                raise NotYet
+        photo = await self._photo(row, reason, lead, clip, track) if recipient.photo else None
         text = message.about_incident(incident, lead, events, reason=reason, now=now, place=place)
         link = message.link_to(settings.panel_url, incident.id)
         out = Outgoing(
@@ -139,6 +133,28 @@ class Composer:
             "happened_at": lead.occurred_at, "body": message.plain(out.text),
         }  # fmt: skip
         return Ready(recipient.address, out, values)
+
+    async def _photo(
+        self, row: Notification, reason: Reason, lead: BehaviorEvent, clip: Clip | None, track: ObjectTrack | None
+    ) -> Path | None:
+        now = utcnow()
+
+        async def live() -> Path | None:
+            # Todos os que recebem este aviso recebem a mesma foto.
+            return await self._live(lead.camera_id, row.key.replace(":", "-")) if lead.camera_id else None
+
+        async def still_there() -> Path | None:
+            return await live() if now - lead.occurred_at < _STILL_THERE else None
+
+        if reason == "again" and lead.active and (picture := await live()):
+            # Interessa como está agora, e não como estava quando começou.
+            return picture
+        if picture := await self.desk.scene(lead, clip):
+            return picture
+        coming = clip is not None and clip.status in ("waiting", "processing")
+        if coming and now < max(lead.occurred_at, row.created_at) + PHOTO_WITHIN:
+            raise NotYet
+        return await self.desk.around(lead, clip, track, still_there)
 
     @staticmethod
     def _lead(

@@ -168,6 +168,34 @@ def test_someone_passing_in_front_of_something_orange_is_not_fire():
     assert play.told() == []
 
 
+def test_something_yellow_left_on_the_ground_is_not_fire_when_people_walk_by():
+    """Visto em vídeo de verdade: um colete amarelo na grama, com pessoas passando na frente por vários segundos."""
+    play = Play([camera()])
+    for _ in range(12):
+        play.see(45, fire=[(STOVE, 0.55, 0.2)]).see(25, fire=[(STOVE, lambda at: 0.7 + 0.25 * math.sin(at), 30)])
+    assert play.told() == []
+
+
+@pytest.mark.parametrize(
+    ("before", "place", "longest"),
+    [
+        pytest.param([], STOVE, 12, id="onde-nao-havia-nada"),
+        # Cresceu para o lado: o que é novo conta na hora.
+        pytest.param([(STOVE, 0.5, 0.1)], patch(0.4, 0.4, 0.15, 0.2), 12, id="e-cresce"),
+        pytest.param([(STOVE, 0.5, 0.1)], STOVE, 130, id="bem-em-cima"),
+    ],
+)
+def test_a_fire_where_something_yellow_stood_is_still_a_fire(before, place, longest):
+    play = Play([camera()]).see(600, fire=before)
+    play.see(longest, fire=[(place, flame, 9)])
+    assert play.told() == [("new", "fire")]
+
+
+def test_what_was_taken_away_no_longer_holds_back_a_fire():
+    play = Play([camera()]).see(600, fire=[(STOVE, 0.5, 0.1)]).see(1200).see(12, fire=[(STOVE, flame, 9)])
+    assert play.told() == [("new", "fire")]
+
+
 def test_the_outline_is_of_what_appears_without_the_margin():
     play = Play([camera()]).see(20, fire=[(STOVE, flame, 9)])
     columns, rows = {i % WIDE for i in STOVE}, {i // WIDE for i in STOVE}

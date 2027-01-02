@@ -26,6 +26,12 @@ _RELEASE = 0.6
 _LONGEST_STEP = 10.0
 # Quantos pedaços o centro de uma mancha pode balançar sem deixar de ser a mesma, no mesmo lugar.
 _SWAY = 1.5
+# Uma chama não fica parada. O que já foi visto parado, como um colete amarelo no chão, só conta depois de se mexer
+# por tanto tempo quanto ficou assim, até este limite: quem passa na frente dele mexe a imagem por bem menos tempo.
+# Parado é se mexer menos do que esta parte do que foi pedido.
+_STILL, _MOST_STILL = 0.35, 120.0
+# Cada segundo sem aparecer desconta este tanto do tempo parado: o que estava ali pode ter sido levado embora.
+_MOVED_AWAY = 0.1
 # Um pedaço ainda mostra o perigo enquanto o que aparece nele for ao menos esta parte do que aparece em volta.
 _REMAINS = 0.7
 
@@ -58,6 +64,8 @@ class Spot:
     since: float | None = None
     strong: float | None = None
     moving: float | None = None
+    # Por quanto tempo foi visto parado, descontado o que se mexeu depois.
+    still: float = 0.0
     # Onde era o centro da mancha quando este pedaço ficou forte, em pedaços.
     centre: tuple[float, float] = (0.0, 0.0)
 
@@ -137,8 +145,13 @@ class Field:
             if spot.since is not None:
                 # Chega à metade, que é o costume, no tempo pedido.
                 spot.usual = 1.0 if learning else min(1.0, spot.usual + step / (2 * timing.habit))
+                if spot.stir < _STILL * demand.stir:
+                    spot.still = min(_MOST_STILL, spot.still + step)
+                elif spot.moving is not None:
+                    spot.still = max(0.0, spot.still - step)
             else:
                 spot.usual = max(0.0, spot.usual - step / (2 * timing.forget))
+                spot.still = max(0.0, spot.still - step * _MOVED_AWAY)
                 if spot.now < _TRACE and not spot.usual:
                     del self.spots[index]
         return sorted((self._region(group) for group in self._groups()), key=lambda region: -region.peak)
@@ -186,6 +199,7 @@ class Field:
         weight = sum(spot.now for spot in spots)
         centre = (sum(columns) / len(clear), sum(rows) / len(clear))
         strong = [spot for spot in spots if spot.strong is not None]
+        alive = [spot.moving for spot in strong or spots if spot.moving is not None and not spot.still]
         for spot in strong:
             if spot.strong == self.at:
                 spot.centre = centre
@@ -204,7 +218,7 @@ class Field:
             peak=max(spot.now for spot in spots),
             stir=sum(spot.stir * spot.now for spot in spots) / weight if weight else 0.0,
             since=since,
-            moving=min((spot.moving for spot in strong or spots if spot.moving is not None), default=None),
+            moving=min(alive, default=None),
         )
 
 

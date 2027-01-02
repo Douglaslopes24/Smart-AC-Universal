@@ -70,7 +70,10 @@ class Wants:
 
     def may_see(self, event: BehaviorEvent) -> bool:
         """Quem escolheu câmeras não recebe imagem nem notícia das outras. Um sensor sem câmera avisa a todos."""
-        return not self.cameras or event.camera_id is None or event.camera_id in self.cameras
+        if not self.cameras:
+            return True
+        # Sem câmera e sem sensor, a câmera foi apagada há pouco. Ela não era uma das escolhidas, que continuam lá.
+        return event.camera_id in self.cameras if event.camera_id else bool(event.sensor_name)
 
     def cares(self, event: BehaviorEvent) -> bool:
         return event.notify and event.rule not in self.off and self.may_see(event)

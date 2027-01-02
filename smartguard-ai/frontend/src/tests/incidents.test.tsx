@@ -205,6 +205,16 @@ describe('incidentes', () => {
     expect(screen.queryByText('para conferir', { exact: false })).toBeNull()
   })
 
+  it('de uma câmera apagada fica só o nome, sem ligação para lugar nenhum', async () => {
+    const sources: Incident['sources'] = [{ kind: 'camera', id: 'c1', name: 'Quintal' }, { kind: 'camera', id: 'apagada', name: 'Fundos' }]
+    fake.routes['GET /api/v1/incidents/i1'] = reply(detail({ sources }))
+    await openPanel('/incidentes/i1')
+    const place = (await screen.findByRole('heading', { name: 'Onde foi' })).closest('section')!
+    expect(await within(place).findByRole('link', { name: 'Ver Quintal ao vivo' })).toBeTruthy()
+    expect(within(place).getByText('Fundos')).toBeTruthy()
+    expect(within(place).getAllByRole('link')).toHaveLength(1)
+  })
+
   it('explica o que já foi apagado', async () => {
     fake.routes['GET /api/v1/incidents/velho'] = reply({ error: { code: 'not_found', message: 'Incidente não encontrado.' } }, 404)
     await openPanel('/incidentes/velho')
@@ -292,6 +302,9 @@ describe('painel inicial', () => {
     act(() => tell('incident.updated', { news: 'new', incident: incident() }))
     await waitFor(() => expect(document.querySelector('[data-risk-now]')?.getAttribute('data-risk-now')).toBe('91'))
     expect(screen.getByRole('link', { name: 'Para conferir: 3' }).getAttribute('href')).toBe('/incidentes?situacao=pending&nivel=suspect&periodo=30')
+    // O número de incidentes por conferir não vai para o menu de quem só acompanha.
+    const menu = screen.getAllByRole('navigation', { name: 'Principal' })[0]!
+    expect(within(menu).getByRole('link', { name: /^Incidentes/ }).textContent).toBe('Incidentes')
     expect(screen.getByRole('link', { name: 'Entrada em área restrita: Jardim' }).getAttribute('href')).toBe('/incidentes/i1')
   })
 })

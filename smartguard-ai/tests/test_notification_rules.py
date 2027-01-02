@@ -98,6 +98,14 @@ def test_who_chose_cameras_sees_only_them():
     assert shown(person(), both, [yard, gate]) is yard  # o principal do incidente
 
 
+def test_a_deleted_camera_is_not_everyones_business():
+    """O acontecimento perde a câmera quando ela é apagada, mas continua tendo sido nela."""
+    gone = happened(camera=None, camera_name="Fundos")
+    case = incident(gone)
+    assert ask(person(), case, [gone])
+    assert not ask(person(cameras=frozenset({GATE})), case, [gone])
+
+
 def test_a_sensor_without_a_camera_tells_everyone():
     alarm = happened(
         "smoke_sensor", camera=None, sensor_name="Fumaça da cozinha", zone_name=None,

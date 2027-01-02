@@ -9,13 +9,12 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from datetime import timedelta
 from pathlib import Path
 
 from backend.core.bus import EventBus
 from backend.database.models import Clip
 from backend.database.session import Database
-from backend.recorder import index, mpegts
+from backend.recorder import moments
 from backend.recorder.clips import photograph
 from backend.recorder.files import AFTERWARDS, clip_folder
 
@@ -28,20 +27,14 @@ _MOST_WAITING = 200
 
 
 class Glance:
-    """``open_files`` diz onde estão os pedaços abertos de uma câmera. ``live`` tira uma foto da câmera agora."""
+    """``live`` tira uma foto da câmera agora."""
 
     def __init__(
-        self,
-        db: Database,
-        bus: EventBus,
-        data_dir: Path,
-        open_files: Callable[[uuid.UUID], list[Path]],
-        live: Callable[[uuid.UUID], Awaitable[bytes | None]],
+        self, db: Database, bus: EventBus, data_dir: Path, live: Callable[[uuid.UUID], Awaitable[bytes | None]]
     ) -> None:
         self.db = db
         self.bus = bus
         self.data_dir = data_dir
-        self.open_files = open_files
         self.live = live
         self._wanted: asyncio.Queue[uuid.UUID] = asyncio.Queue(_MOST_WAITING)
 
@@ -72,35 +65,16 @@ class Glance:
         return True
 
     async def _from_recording(self, clip: Clip, folder: Path) -> bool:
+        assert clip.camera_id is not None
         for wait in _WAITS:
             await asyncio.sleep(wait)
-            found = await self._find(clip)
-            # O pedaço pode ser concluído, e mudar de lugar, entre ser achado e ser lido.
+            found = await moments.find(self.db, self.data_dir, clip.camera_id, clip.occurred_at)
             if found is not None:
                 file, offset = found
                 if await photograph(file, folder, offset, indexed=False):
                     (folder / AFTERWARDS).unlink(missing_ok=True)
                     return True
         return False
-
-    async def _find(self, clip: Clip) -> tuple[Path, float] | None:
-        """O arquivo que tem o instante do acontecimento, e a posição dele lá dentro."""
-        assert clip.camera_id is not None
-        moment = clip.occurred_at.timestamp()
-        for file in self.open_files(clip.camera_id):
-            with suppress(OSError):
-                period = await asyncio.to_thread(mpegts.period, file, moment)
-                if period and period[0] <= moment <= period[1]:
-                    return file, moment - period[0]
-        near = timedelta(seconds=1)
-        async with self.db.session() as session:
-            segments = await index.between(
-                session, clip.camera_id, clip.occurred_at - near, clip.occurred_at + near
-            )
-        for segment in segments:
-            if segment.started_at <= clip.occurred_at <= segment.ended_at:
-                return self.data_dir / segment.path, (clip.occurred_at - segment.started_at).total_seconds()
-        return None
 
     async def _from_camera(self, clip: Clip, folder: Path) -> bool:
         """Sem gravação do instante, serve a imagem de agora: melhor atrasada do que nenhuma."""

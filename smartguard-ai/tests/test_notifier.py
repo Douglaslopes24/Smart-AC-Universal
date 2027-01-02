@@ -21,8 +21,10 @@ from backend.notifications import decision, state, worker
 from backend.notifications.worker import NotifierWorker
 from backend.recorder.files import clip_folder
 from backend.risk_engine.view import UPDATED, summary
+from backend.tracking.files import photo_path
 from tests.fakes import telegram, whatsapp
-from tests.test_behavior_api import happened, store
+from tests.media import brightness, brightness_at, record, reopen
+from tests.test_behavior_api import happened, passage, picture, store
 from tests.test_incidents import book, follow  # noqa: F401
 from tests.test_recordings_api import add_camera, ago
 
@@ -241,6 +243,42 @@ async def test_an_alert_arrives_with_the_photo_and_then_the_video(app, admin, se
     assert len(await service.rows()) == 4
 
 
+@pytest.mark.media
+async def test_the_alert_waits_for_the_scene(app, admin, service, book, settings, tmp_path):  # noqa: F811
+    """A foto só da pessoa, pequena, sai antes de tudo. O vídeo é dividido com outro acontecimento, e demora."""
+    gate, at = uuid.UUID(str(await add_camera(admin))), ago(seconds=3)
+    start = at - timedelta(seconds=6)
+    (segment,) = record(settings.data_dir, gate, start, 12, each=12)
+    opened = reopen(settings.data_dir, segment)
+    opened.rename(hidden := tmp_path / "escondido.ts")
+    someone = passage(gate, at)
+    await picture(settings, photo_path(someone.id, gate, at), b"so a pessoa")
+    clip = Clip(
+        id=uuid7(), camera_id=gate, camera_name="Portão", kind="event", status="waiting", created_at=at,
+        occurred_at=at - timedelta(seconds=4), started_at=at - timedelta(seconds=19),
+        ended_at=at + timedelta(seconds=45),
+    )  # fmt: skip
+    await store(app, someone, clip)
+    await service.connect()
+    await service.person(photo=True)
+    event = happened(gate, at, level="critical", clip_id=clip.id, track_id=someone.id, box=None)
+    await service.happen(book, event)
+
+    await service.until(lambda: _waiting(service))
+    assert not service.telegram.sent(ANA)
+    # A imagem chega ao disco.
+    hidden.rename(opened)
+    (alert,) = await service.until(lambda: service.telegram.sent(ANA))
+    assert alert["photo"][-1]["width"] == 160
+    (made,) = service.worker.desk.work.glob(f"{event.id}-scene.jpg")
+    assert abs(brightness(made) - brightness_at(6)) <= 2.5
+
+
+async def _waiting(service) -> bool:
+    """A mensagem já foi preparada uma vez, e voltou para a fila à espera da foto."""
+    return any(row.status == "waiting" and row.next_at > row.created_at for row in await service.rows())
+
+
 async def test_the_risk_going_up_is_told_again_and_the_rest_is_not(admin, service, book):  # noqa: F811
     gate, at = await add_camera(admin), ago(seconds=60)
     await service.connect()
@@ -381,7 +419,7 @@ async def test_who_writes_to_the_bot_appears_in_the_panel(app, admin, service):
     assert "321" in answer
     assert "Casa de Teste" not in answer  # um desconhecido não sabe de que lugar é o robô
     found = json.loads((await chats())["321"])
-    assert (found["name"], found["group"], found["username"], found["invited"]) == ("Bia", False, "bia", False)
+    assert (found["name"], found["group"], found["username"], found["invited_at"]) == ("Bia", False, "bia", None)
     # Quem insiste não recebe uma resposta a cada mensagem.
     for _ in range(3):
         service.telegram.write(321, "alô?", "Bia")
@@ -390,12 +428,16 @@ async def test_who_writes_to_the_bot_appears_in_the_panel(app, admin, service):
     service.telegram.write(654, "/start abc123", "Caio")
     await service.until(lambda: service.telegram.sent(654))
     assert "volte ao painel" in told(service.telegram.sent(654)[0])
-    assert json.loads((await chats())["654"])["invited"]
+    invited_at = json.loads((await chats())["654"])["invited_at"]
+    assert invited_at
     assert len(service.telegram.sent(321)) == 1
     # Já cadastrado, recebe a situação do sistema.
     await service.person("Caio", 654)
     service.telegram.write(654, "/situacao", "Caio")
     await service.until(lambda: len(service.telegram.sent(654)) == 2)
+    # Escrever de novo não é ler o código de novo: o formulário aberto para outra pessoa não troca de conversa.
+    again = json.loads((await chats())["654"])
+    assert again["invited_at"] == invited_at < again["at"]
     text = told(service.telegram.sent(654)[1])
     assert "SMARTGUARD AI · Casa de Teste" in text
     # Sem notícia de uma câmera, não dá para dizer que ela está bem.

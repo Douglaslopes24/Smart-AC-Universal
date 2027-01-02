@@ -102,7 +102,7 @@ async def test_the_address_of_the_bot_and_who_opened_it(app, admin):
     assert 0 < await app.state.redis.ttl(state.invite_key(code)) <= 3600
     for number, name, minutes in ((777, "Ana", 5), (-55, "Família", 1)):
         chat = {
-            "id": str(number), "name": name, "group": number < 0, "username": None, "invited": False,
+            "id": str(number), "name": name, "group": number < 0, "username": None, "invited_at": None,
             "at": ago(minutes=minutes),
         }  # fmt: skip
         await app.state.redis.hset(state.CHATS_KEY, str(number), dumps(chat))
@@ -284,7 +284,7 @@ async def test_everything_done_in_the_panel_reaches_the_phone(admin, service, bo
         return (await admin.get(f"{TELEGRAM}/chats")).json()
 
     (chat,) = await service.until(chats)
-    assert chat["invited"]
+    assert chat["invited_at"]
     body = {"name": chat["name"], "channel": "telegram", "address": chat["id"], "can_answer": True, "video": False}
     ana = (await admin.post(PEOPLE, json=body)).json()
     test = (await admin.post(f"{PEOPLE}/{ana['id']}/test")).json()

@@ -31,7 +31,7 @@ const message = (changes: Partial<SentMessage> = {}): SentMessage => ({
   body: 'SUSPEITO\nEntrada em área restrita: Jardim', happened_at: minutesAgo(6), incident_id: 'i1', status: 'sent', attempts: 1, next_at: minutesAgo(6),
   error: null, created_at: minutesAgo(6), sent_at: minutesAgo(6), media: 'photo', is_simulation: false, ...changes,
 })
-const bia: TelegramChat = { id: '7002', name: 'Bia Souza', group: false, username: 'bia', invited: true, at: minutesAgo(0), recipient_id: null }
+const bia: TelegramChat = { id: '7002', name: 'Bia Souza', group: false, username: 'bia', invited_at: minutesAgo(0), at: minutesAgo(0), recipient_id: null }
 const rules: BehaviorRule[] = [
   { key: 'intrusion', label: 'Entrada em área restrita', description: '', experimental: false, by_camera: false, family: 'behavior', points: 35, theme: 'people' },
   { key: 'vehicle', label: 'Aproximação de veículo', description: '', experimental: false, by_camera: true, family: 'behavior', points: 10, theme: 'people' },
@@ -118,7 +118,7 @@ describe('alertas', () => {
   })
 
   it('cadastra quem acabou de abrir o robô pelo código, sem digitar número nenhum', async () => {
-    chats = [{ id: '7001', name: 'Ana', group: false, username: null, invited: true, at: minutesAgo(50), recipient_id: 'r1' }]
+    chats = [{ id: '7001', name: 'Ana', group: false, username: null, invited_at: minutesAgo(50), at: minutesAgo(50), recipient_id: 'r1' }]
     await openPanel('/configuracoes/alertas')
     const box = await openForm()
     expect(await within(box).findByRole('img', { name: 'Código que abre o robô no celular' })).toBeTruthy()
@@ -146,8 +146,24 @@ describe('alertas', () => {
     expect(within(await row('Bia Souza')).getByText('Só o que é crítico, menos 1 tipo, em todas as câmeras, a qualquer hora')).toBeTruthy()
   })
 
+  it('escolhe também quem já tinha aberto o robô antes, mas não quem só escreveu de novo', async () => {
+    const before = { ...bia, invited_at: minutesAgo(90), at: minutesAgo(90) }
+    chats = [before]
+    await openPanel('/configuracoes/alertas')
+    const box = await openForm()
+    const choice = () => within(box).getByRole<HTMLInputElement>('radio', { name: /^Bia Souza/ })
+    await within(box).findByText(/^@bia, escreveu há 1 h/)
+    chats = [{ ...before, at: minutesAgo(5) }]
+    act(() => tell('notification.chat', { id: '7002' }))
+    await within(box).findByText(/^@bia, escreveu há [45] min/)
+    expect(choice().checked).toBe(false)
+    chats = [bia]
+    act(() => tell('notification.chat', { id: '7002' }))
+    await waitFor(() => expect(choice().checked).toBe(true))
+  })
+
   it('em um grupo, os botões de resposta começam desligados', async () => {
-    chats = [{ ...bia, id: '-100200', name: 'Família', group: true, username: null, invited: false }]
+    chats = [{ ...bia, id: '-100200', name: 'Família', group: true, username: null, invited_at: null }]
     await openPanel('/configuracoes/alertas')
     const box = await openForm()
     const answers = () => within(box).getByRole('switch', { name: /^Pode responder pelo Telegram/ }).getAttribute('aria-checked')

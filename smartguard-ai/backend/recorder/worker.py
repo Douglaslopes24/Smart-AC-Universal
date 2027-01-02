@@ -8,7 +8,6 @@ import json
 import logging
 import math
 import time
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -49,7 +48,7 @@ class RecorderWorker(Worker):
         self.index = Index(self.db, settings.data_dir)
         self.keeper = StorageKeeper(self.db, self.redis, self.bus, settings.data_dir)
         self.clips = ClipMaker(self.db, self.bus, settings.data_dir)
-        self.glance = Glance(self.db, self.bus, settings.data_dir, self._open_files, self._photo_now)
+        self.glance = Glance(self.db, self.bus, settings.data_dir, self._photo_now)
         self.defaults = RecordingSettings()
         self.plans: dict[UUID, tuple[str, Plan]] = {}
         # Nome de cada câmera na central de vídeo.
@@ -157,11 +156,6 @@ class RecorderWorker(Worker):
             capture.name = name
         await self._allow()
         await self._report()
-
-    def _open_files(self, camera_id: UUID) -> list[Path]:
-        """O que está sendo gravado agora, do mais novo para o mais antigo."""
-        capture = self.captures.get(camera_id)
-        return sorted(capture.folder.glob("*.ts"), reverse=True) if capture else []
 
     async def _photo_now(self, camera_id: UUID) -> bytes | None:
         name = self.sources.get(camera_id)

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Button, Empty, LoadError, Loading, Notice, Panel } from '@/components/ui'
 import { ApiError } from '@/lib/api'
+import { useCameras } from '@/lib/cameras'
 import { cx } from '@/lib/cx'
 import { isBurning, isEnvironmental } from '@/lib/environment'
 import { shortDate, timeWithSeconds } from '@/lib/format'
@@ -137,7 +138,8 @@ function Timeline({ events, shown, onShow }: { events: BehaviorEvent[]; shown: s
 }
 
 function Places({ incident }: { incident: Incident }) {
-  const can = useCan()
+  // O incidente guarda o nome de onde foi, mesmo depois que a câmera é apagada. Aí não há mais para onde ir.
+  const cameras = useCameras().data ?? []
   return (
     <Panel title="Onde foi">
       <ul className="-my-1 grid">
@@ -147,7 +149,7 @@ function Places({ incident }: { incident: Incident }) {
             <li key={`${kind}${id}${name}`} className="flex min-h-11 items-center gap-3">
               <Icon aria-hidden className="size-5 shrink-0 text-soft" />
               <span className="min-w-0 flex-1 truncate">{name}</span>
-              {kind === 'camera' && id && can('live.view') && (
+              {kind === 'camera' && cameras.some((camera) => camera.id === id) && (
                 <Link to={`/cameras/${id}`} aria-label={`Ver ${name} ao vivo`} className="font-medium text-lens underline underline-offset-4">
                   Ao vivo
                 </Link>

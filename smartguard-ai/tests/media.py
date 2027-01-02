@@ -45,6 +45,13 @@ def record(
     return found
 
 
+def reopen(data_dir: Path, segment: Segment) -> Path:
+    """O pedaço volta a ser o que o gravador ainda está escrevendo."""
+    target = data_dir / "recordings" / ".open" / "gravador" / str(segment.camera_id) / "20270101T000000Z.ts"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return (data_dir / segment.path).rename(target)
+
+
 def brightness(image: Path) -> float:
     """Brilho médio de uma foto, na mesma escala de ``brightness_at``."""
     pixels = subprocess.run(

@@ -60,7 +60,7 @@ test('junta o que acontece no mesmo lugar em um incidente, explica a nota e most
 
     await page.getByRole('heading', { name: 'De onde vêm os pontos' }).waitFor()
     const explained = async () => {
-      const points = await page.locator('[data-reasons] li').evaluateAll((all) => all.map((line) => Number(/^[+−-]?\d+/.exec(line.textContent)?.[0].replace('−', '-') ?? 0)))
+      const points = await page.locator('[data-reasons] li').evaluateAll((all) => all.map((line) => Number(line.dataset.points)))
       const shown = Number(/\d+/.exec(await section(page, 'Risco').locator('p').first().textContent())[0])
       return points.reduce((total, value) => total + value, 0) === shown && shown >= 50
     }

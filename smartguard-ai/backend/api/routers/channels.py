@@ -169,8 +169,8 @@ class ChatOut(Output):
     name: str
     group: bool
     username: str | None
-    # Abriu o robô pelo endereço mostrado no painel.
-    invited: bool
+    # Quando abriu o robô pelo endereço mostrado no painel, se foi por ele.
+    invited_at: datetime | None = None
     at: datetime
     # Já cadastrada.
     recipient_id: UUID | None

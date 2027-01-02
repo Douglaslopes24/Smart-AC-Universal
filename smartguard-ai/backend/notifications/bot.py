@@ -129,10 +129,11 @@ class Bot:
     async def _remember(self, chat: dict[str, Any], person: dict[str, Any], *, invited: bool) -> None:
         """Mostra a conversa no painel, para ser escolhida."""
         known = json.loads(await self.redis.hget(CHATS_KEY, str(chat["id"])) or "{}")  # type: ignore[misc]
+        now = utcnow()
         entry = {
             "id": str(chat["id"]), "name": _name(chat), "group": chat["type"] != "private",
             "username": person.get("username") if chat["type"] == "private" else None,
-            "invited": invited or known.get("invited", False), "at": utcnow(),
+            "invited_at": now if invited else known.get("invited_at"), "at": now,
         }  # fmt: skip
         await self.redis.hset(CHATS_KEY, str(chat["id"]), dumps(entry))  # type: ignore[misc]
         await self.redis.expire(CHATS_KEY, CHATS_SECONDS)

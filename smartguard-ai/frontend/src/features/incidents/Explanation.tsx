@@ -27,7 +27,7 @@ export function Explanation({ incident }: { incident: IncidentDetail }) {
       <h3 className="mt-5 mb-1 font-semibold">De onde vêm os pontos</h3>
       <ul data-reasons className="divide-y divide-line">
         {reasons.map(({ key, points, text }) => (
-          <li key={key} className="flex gap-3 py-2 text-[0.95rem]">
+          <li key={key} data-points={points} className="flex gap-3 py-2 text-[0.95rem]">
             {/* Uma linha sem pontos só explica por que algo ficou de fora. */}
             {points !== 0 && <span className="w-9 shrink-0 text-right font-semibold tabular-nums">{signed(points)}</span>}
             <span className={points === 0 ? 'text-sm text-soft' : undefined}>{text}</span>

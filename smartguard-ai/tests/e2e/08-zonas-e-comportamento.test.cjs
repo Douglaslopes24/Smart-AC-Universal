@@ -174,6 +174,10 @@ test('avisa na hora em qualquer página e leva ao incidente, filtra e conta por 
     await login(page)
     await page.getByRole('link', { name: 'Sistema' }).first().click()
     await page.waitForURL('**/sistema')
+    // O incidente em andamento já deu o aviso dele. Conferido como normal, a próxima pessoa começa outro, que avisa.
+    for (const { id } of (await call(page, 'GET', `/incidents?camera_id=${camera}&open=true`)).items) {
+      await call(page, 'PUT', `/incidents/${id}/review`, { review: 'harmless' })
+    }
     // O vídeo simulado repete: alguém entra na zona várias vezes por minuto.
     const notice = page.getByRole('region', { name: 'Avisos' }).getByRole('link', { name: new RegExp(NAME) }).first()
     await notice.waitFor({ timeout: 90_000 })
