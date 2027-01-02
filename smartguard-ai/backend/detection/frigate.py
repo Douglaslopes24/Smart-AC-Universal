@@ -24,7 +24,7 @@ import yaml
 from backend.core.clock import utcnow
 from backend.core.config import Settings
 from backend.core.ids import named_uuid7
-from backend.core.mqtt import MqttLink
+from backend.core.mqtt import MqttLink, MqttServer
 from backend.detection.catalog import KINDS
 from backend.detection.policy import WatchPlan
 from backend.detection.visits import Box, Scene, Visits
@@ -285,7 +285,7 @@ class Frigate:
 
     def __init__(self, settings: Settings, http: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
-        self.link = MqttLink(settings, "smartguard-vision")
+        self.link = MqttLink(MqttServer.own(settings), "smartguard-vision")
         self.watches: dict[str, FrigateWatch] = {}
         self.stats: dict[str, Any] = {}
         self.version: str | None = None

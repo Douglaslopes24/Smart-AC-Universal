@@ -31,6 +31,7 @@ class FakeHome:
         # Quantas vezes alguém tentou entrar, e quem está ouvindo as mudanças.
         self.logins = 0
         self.listening: dict[ServerConnection, int] = {}
+        self.frozen: list[ServerConnection] = []
         # Uma mudança que acontece entre o pedido dos avisos e a resposta com a lista.
         self.between: dict | None = None
         self.port = 0
@@ -48,7 +49,16 @@ class FakeHome:
         self._server = await serve(self._talk, host, self.port, ssl=tls)
         self.port = self._server.sockets[0].getsockname()[1]
 
+    def freeze(self) -> None:
+        """Trava: as conexões continuam abertas, mas nada mais é lido nem respondido."""
+        for client in self.listening:
+            client.transport.pause_reading()
+            self.frozen.append(client)
+
     async def stop(self) -> None:
+        for client in self.frozen:
+            client.transport.abort()
+        self.frozen.clear()
         if self._server is not None:
             self._server.close()
             await self._server.wait_closed()

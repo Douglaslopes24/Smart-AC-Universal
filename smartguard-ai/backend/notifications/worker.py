@@ -25,11 +25,12 @@ from backend.database.models import Incident, Notification, Recipient
 from backend.notifications import state
 from backend.notifications.bot import Bot
 from backend.notifications.catalog import Channel
-from backend.notifications.composer import Composer, NotYet, Withdrawn
+from backend.notifications.composer import Composer, Withdrawn
 from backend.notifications.delivery import DeliveryError
 from backend.notifications.line import Line, TelegramLine, WhatsAppLine
 from backend.notifications.media import MediaDesk
 from backend.notifications.outbox import Outbox, set_problem
+from backend.notifications.photographer import NotYet
 from backend.notifications.planner import Planner
 from backend.notifications.policy import AlertSettings
 from backend.notifications.watch import Watch

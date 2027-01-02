@@ -1,29 +1,23 @@
 """Escreve cada mensagem na hora de enviar, com as coisas como estão naquele momento."""
 
 import logging
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
 
 from redis.asyncio import Redis
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.cameras import state as cameras_state
-from backend.cameras.media import snapshot
-from backend.cameras.sources import best_source, camera_sources
 from backend.core.clock import utcnow
-from backend.core.crypto import SecretUnreadableError
-from backend.database.models import BehaviorEvent, Camera, Clip, Incident, Notification, ObjectTrack, Recipient
+from backend.database.models import BehaviorEvent, Clip, Incident, Notification, ObjectTrack, Recipient
 from backend.database.session import Database
 from backend.notifications import message
 from backend.notifications.decision import shown
 from backend.notifications.delivery import Button, Keyboard, Outgoing
 from backend.notifications.media import MediaDesk
 from backend.notifications.message import Place, Text
+from backend.notifications.photographer import Photographer
 from backend.notifications.policy import AlertSettings, Reason, wants_of
 from backend.risk_engine import history
 from backend.risk_engine.retention import DISMISSED
@@ -31,10 +25,6 @@ from backend.system import settings as system_settings
 
 logger = logging.getLogger(__name__)
 
-# A cena de um acontecimento chega ao disco em um ou dois segundos. O alerta não espera mais do que isto por ela.
-PHOTO_WITHIN = timedelta(seconds=10)
-# Até quando a câmera de agora ainda mostra, mais ou menos, o que aconteceu.
-_STILL_THERE = timedelta(minutes=1)
 # Os níveis em que a mensagem chega sem tocar.
 _SILENT = ("info", "attention")
 PAUSE_MINUTES = 60
@@ -42,10 +32,6 @@ PAUSE_MINUTES = 60
 
 class Withdrawn(Exception):
     """Não precisa mais ser enviada. O texto diz por quê."""
-
-
-class NotYet(Exception):
-    """Falta a foto, que deve chegar em instantes."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +60,7 @@ class Composer:
         self.db = db
         self.redis = redis
         self.desk = desk
-        self.rtsp_url = rtsp_url
+        self.photographer = Photographer(db, redis, desk, rtsp_url)
 
     async def prepare(self, row: Notification) -> Ready:
         """Pode levar alguns segundos, com uma foto ou um vídeo para preparar."""
@@ -137,24 +123,13 @@ class Composer:
     async def _photo(
         self, row: Notification, reason: Reason, lead: BehaviorEvent, clip: Clip | None, track: ObjectTrack | None
     ) -> Path | None:
-        now = utcnow()
-
-        async def live() -> Path | None:
-            # Todos os que recebem este aviso recebem a mesma foto.
-            return await self._live(lead.camera_id, row.key.replace(":", "-")) if lead.camera_id else None
-
-        async def still_there() -> Path | None:
-            return await live() if now - lead.occurred_at < _STILL_THERE else None
-
-        if reason == "again" and lead.active and (picture := await live()):
+        # Todos os que recebem este aviso recebem a mesma foto.
+        name = row.key.replace(":", "-")
+        now = reason == "again" and lead.active and lead.camera_id
+        if now and (picture := await self.photographer.live(now, name)):
             # Interessa como está agora, e não como estava quando começou.
             return picture
-        if picture := await self.desk.scene(lead, clip):
-            return picture
-        coming = clip is not None and clip.status in ("waiting", "processing")
-        if coming and now < max(lead.occurred_at, row.created_at) + PHOTO_WITHIN:
-            raise NotYet
-        return await self.desk.around(lead, clip, track, still_there)
+        return await self.photographer.best(lead, clip, track, since=row.created_at, name=name)
 
     @staticmethod
     def _lead(
@@ -220,34 +195,10 @@ class Composer:
             settings = await system_settings.load(session, "alerts", AlertSettings)
         if row.kind == "test":
             details = {"about": "test"}
-            if camera := await self._any_camera(recipient.camera_ids):
-                photo = await self._live(camera.id, str(row.id), camera)
-                details |= {"camera": camera.name} if photo else {}
+            if sample := await self.photographer.sample(str(row.id), recipient.camera_ids):
+                photo, details["camera"] = sample
         text = message.about_system(details, now=now, place=place)
         link = message.link_to(settings.panel_url, None)
         buttons = ((Button("Abrir o painel", url=link),),) if link else ()
         out = Outgoing(text, photo=photo, link=link, keyboard=buttons, silent=row.level in _SILENT)
         return Ready(recipient.address, out, {"title": text.title, "body": message.plain(text)})
-
-    async def _any_camera(self, allowed: Sequence[uuid.UUID]) -> Camera | None:
-        """Uma câmera com imagem agora, para a foto do teste."""
-        statuses = await cameras_state.board.read_all(self.redis)
-        online = [uuid.UUID(key) for key, value in statuses.items() if value["status"] == "online"]
-        query = select(Camera).where(Camera.enabled, Camera.id.in_(online)).order_by(Camera.name).limit(1)
-        if allowed:
-            query = query.where(Camera.id.in_(allowed))
-        async with self.db.session() as session:
-            return await session.scalar(query)
-
-    async def _live(self, camera_id: uuid.UUID, name: str, camera: Camera | None = None) -> Path | None:
-        """Uma foto de agora, pela central de vídeo."""
-        if camera is None:
-            async with self.db.session() as session:
-                camera = await session.get(Camera, camera_id)
-        if camera is None or not camera.enabled:
-            return None
-        try:
-            source = best_source(camera_sources(camera), "main").name
-        except (KeyError, SecretUnreadableError):
-            return None  # o serviço de câmeras já mostra o motivo
-        return await self.desk.live(name, lambda: snapshot(self.rtsp_url, source, seconds=6))

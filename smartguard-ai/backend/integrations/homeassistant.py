@@ -28,8 +28,10 @@ DEFAULT_PORT = 8123
 
 _OPEN_SECONDS = 10
 _ANSWER_SECONDS = 20
-# Uma conexão travada não se despede. Um sensor de fumaça mudo precisa ser notado em menos de meio minuto.
+# Uma conexão travada não se despede. Um sensor de fumaça mudo precisa ser notado em menos de meio minuto: são dois
+# destes, mais o tempo de desistir de uma despedida que não vem.
 _PULSE_SECONDS = 12
+_FAREWELL_SECONDS = 2
 # A lista de uma casa com milhares de itens passa de alguns megabytes.
 _MAX_MESSAGE = 32 * 1024 * 1024
 
@@ -175,7 +177,7 @@ class HomeAssistant:
             # Ele está na rede local: um proxy configurado no servidor não faz parte do caminho.
             self._socket = await connect(
                 url, ssl=context, proxy=None, open_timeout=_OPEN_SECONDS, max_size=_MAX_MESSAGE, compression=None,
-                ping_interval=_PULSE_SECONDS, ping_timeout=_PULSE_SECONDS,
+                ping_interval=_PULSE_SECONDS, ping_timeout=_PULSE_SECONDS, close_timeout=_FAREWELL_SECONDS,
             )  # fmt: skip
             hello = await self._receive()
             if hello.get("type") != "auth_required":

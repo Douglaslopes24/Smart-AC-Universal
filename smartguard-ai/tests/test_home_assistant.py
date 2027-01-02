@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 
 from backend.core.hosts import InvalidAddressError
+from backend.integrations import homeassistant
 from backend.integrations.homeassistant import (
     Entity,
     HomeAssistant,
@@ -121,6 +122,18 @@ async def test_first_the_list_and_then_each_change(home):
         await home.stop()
         with pytest.raises(HomeAssistantError, match="encerrou a conexão"):
             await ended
+
+
+async def test_a_frozen_home_is_noticed(home, monkeypatch):
+    """A conexão continua aberta, e por isso ninguém avisa. Sem notar, um sensor de fumaça mudo pareceria normal."""
+    monkeypatch.setattr(homeassistant, "_PULSE_SECONDS", 0.2)
+    monkeypatch.setattr(homeassistant, "_FAREWELL_SECONDS", 0.2)
+    async with HomeAssistant(link(home)) as conversation:
+        news = conversation.follow()
+        await anext(news)
+        home.freeze()
+        with pytest.raises(HomeAssistantError):
+            await asyncio.wait_for(anext(news), 3)
 
 
 async def test_a_refused_token_is_told_apart(home):

@@ -317,7 +317,7 @@ async def test_the_link_comes_back_and_survives_a_bad_message(monkeypatch):
     settings = SimpleNamespace(
         mqtt_host="mqtt", mqtt_port=1883, mqtt_user="smartguard", mqtt_password=SecretStr("segredo")
     )
-    link = mqtt.MqttLink(settings, "teste")  # type: ignore[arg-type]
+    link = mqtt.MqttLink(mqtt.MqttServer.own(settings), "teste")  # type: ignore[arg-type]
     assert await link.publish("a", "b") is False
     task = asyncio.create_task(link.run(["a/#"], receive))
     await asyncio.wait_for(done.wait(), 2)
