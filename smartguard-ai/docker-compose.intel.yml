@@ -1,0 +1,15 @@
+# Análise de imagens na placa de vídeo integrada da Intel (6ª geração ou mais nova).
+#   docker compose -f docker-compose.yml -f docker-compose.intel.yml up -d --build
+# Ou, para valer sempre, no arquivo .env: COMPOSE_FILE=docker-compose.yml:docker-compose.intel.yml
+#
+# ATENÇÃO: escrito conforme a documentação da Intel, mas ainda não testado em uma placa de verdade.
+services:
+  vision:
+    image: smartguard/vision-intel:${SMARTGUARD_VERSION:-local}
+    build:
+      target: vision-intel
+    environment:
+      SMARTGUARD_DECODER: vaapi
+    devices: ["/dev/dri:/dev/dri"]
+    # Número do grupo "render" do computador: getent group render | cut -d: -f3
+    group_add: ["${SMARTGUARD_RENDER_GROUP:-992}"]

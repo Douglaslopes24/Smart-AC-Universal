@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Celulares de mentira</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.45 system-ui, sans-serif; background: #15171a; color: #e9ecef }
+  * { box-sizing: border-box }
+  body { margin: 0; padding: 20px }
+  header { max-width: 70ch; margin-bottom: 20px }
+  h1 { font-size: 1.35rem; margin: 0 0 4px }
+  p { margin: 0 }
+  .soft { color: #a5adb5; font-size: .87rem }
+  main { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start }
+  .phone { width: 360px; max-width: 100%; border: 1px solid #363b41; border-radius: 22px; background: #1d2024; overflow: hidden }
+  .phone > header { margin: 0; padding: 14px 16px; border-bottom: 1px solid #363b41; background: #24282d }
+  .phone h2 { font-size: 1rem; margin: 0 }
+  .talk { display: grid; gap: 10px; padding: 14px; max-height: 720px; overflow-y: auto }
+  .bubble { border-radius: 14px; background: #2b3036; overflow: hidden }
+  .bubble img, .bubble video { display: block; width: 100% }
+  .bubble .text { padding: 10px 12px; white-space: pre-line; overflow-wrap: anywhere }
+  .bubble .foot { padding: 0 12px 8px }
+  .row { display: flex; gap: 4px; padding: 0 4px 4px }
+  button, a.button { flex: 1; min-height: 36px; padding: 6px 8px; border: 0; border-radius: 9px; background: #3b4450; color: inherit; font: inherit; font-size: .87rem; text-align: center; text-decoration: none; cursor: pointer }
+  form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #363b41 }
+  input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #454c54; border-radius: 9px; background: #15171a; color: inherit; font: inherit }
+  form button { flex: none }
+  header form { flex-wrap: wrap; padding: 12px 0 0; border: 0 }
+  header input { flex: 1 1 15rem }
+</style>
+<header>
+  <h1>Celulares de mentira</h1>
+  <p class="soft">Um Telegram e um WhatsApp só para testes. Nada do que aparece aqui chega a um telefone de verdade.</p>
+  <p class="soft">Para receber pelo Telegram: no SmartGuard, em Alertas, toque em Acrescentar, copie o endereço de “Abrir o robô neste aparelho” e cole aqui.</p>
+  <form id="start">
+    <input name="address" aria-label="Endereço do robô" placeholder="https://t.me/…?start=…" required>
+    <input name="who" aria-label="Nome" placeholder="Nome da pessoa, ou do grupo" required>
+    <button>Tocar em Iniciar</button>
+  </form>
+</header>
+<main></main>
+<script>
+  const main = document.querySelector('main')
+  const make = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props)
+    node.append(...children)
+    return node
+  }
+  const act = (action, body) => fetch(`/do/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(draw)
+  const time = (at) => new Date(at * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  function bubble(message, more = []) {
+    const box = make('div', { className: 'bubble' })
+    if (message.media) {
+      const { kind, url } = message.media
+      box.append(kind === 'video' ? make('video', { src: url, controls: true, muted: true }) : make('img', { src: url, alt: '' }))
+    }
+    if (message.text) box.append(make('div', { className: 'text' }, message.text))
+    box.append(make('div', { className: 'foot soft' }, [time(message.at), ...more].join(', ')))
+    return box
+  }
+  function phone(title, note, messages, form) {
+    const talk = make('div', { className: 'talk' }, ...(messages.length ? messages : [make('p', { className: 'soft' }, 'Nenhuma mensagem.')]))
+    return make('section', { className: 'phone' }, make('header', {}, make('h2', {}, title), make('p', { className: 'soft' }, note)), talk, ...(form ? [form] : []))
+  }
+  let last = ''
+  async function draw() {
+    const text = await (await fetch('/state')).text()
+    if (text === last || document.activeElement?.value) return
+    last = text
+    const { telegram, whatsapp } = JSON.parse(text)
+    const phones = telegram.chats.map((chat) => {
+      const messages = chat.messages.map((message) => {
+        const box = bubble(message, [message.silent && 'sem som', message.reply_to && 'em resposta'].filter(Boolean))
+        for (const row of message.buttons)
+          box.append(make('div', { className: 'row' }, ...row.map((button) => button.url
+            ? make('a', { className: 'button', href: button.url, target: '_blank' }, button.text)
+            : make('button', { onclick: () => act('press', { message: message.number, button: button.text, name: chat.name }) }, button.text))))
+        return box
+      })
+      const field = make('input', { placeholder: 'Escrever para o robô', ariaLabel: `Escrever como ${chat.name}` })
+      const form = make('form', { onsubmit: (event) => {
+        event.preventDefault()
+        const text = field.value
+        field.value = ''
+        void act('write', { chat: chat.id, text, name: chat.name, group: chat.group ? chat.name : '' })
+      } }, field, make('button', {}, 'Enviar'))
+      return phone(chat.name, `Telegram${chat.group ? ', grupo' : ''}${chat.blocked ? ', robô bloqueado' : ''}`, messages, form)
+    })
+    for (const to of new Set(whatsapp.messages.map((message) => message.to)))
+      phones.push(phone(`+${to}`, 'WhatsApp', whatsapp.messages.filter((message) => message.to === to).map((message) =>
+        bubble(message, [message.template ?? 'mensagem livre', !message.delivered && 'aceita, mas não entregue: fora das 24 horas'].filter(Boolean)))))
+    main.replaceChildren(...(phones.length ? phones : [make('p', { className: 'soft' }, 'Ninguém conversou com o robô ainda.')]))
+  }
+  document.querySelector('#start').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const { address, who } = event.target.elements
+    const asked = URL.parse(address.value)?.searchParams
+    const group = asked?.has('startgroup')
+    const code = asked?.get('start') ?? asked?.get('startgroup') ?? ''
+    const chat = (group ? -1 : 1) * (1000 + Math.floor(Math.random() * 1e6))
+    void act('write', { chat, text: `/start ${code}`.trim(), name: who.value, group: group ? who.value : '' })
+    event.target.reset()
+  })
+  void draw()
+  setInterval(draw, 1000)
+</script>

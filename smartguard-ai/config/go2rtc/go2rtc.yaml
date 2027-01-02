@@ -1,0 +1,11 @@
+# Central de vídeo. As câmeras são cadastradas pelo SmartGuard, somente em memória:
+# nenhuma senha de câmera é gravada neste arquivo.
+app:
+  # Só os módulos necessários. Sem "exec" e "echo", que executariam comandos no servidor.
+  modules: [api, ws, http, rtsp, mp4]
+api:
+  listen: ":1984"
+rtsp:
+  listen: ":8554"
+log:
+  level: warn

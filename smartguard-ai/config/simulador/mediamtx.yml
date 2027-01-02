@@ -1,0 +1,39 @@
+# Câmera simulada, para conhecer e testar o sistema sem equipamento.
+# No painel, tudo o que vem daqui leva o selo "Simulação".
+#   rtsp://simulador:8554/teste              padrão de teste gerado na hora, com relógio
+#   rtsp://simulador:8554/fogo               foto de um incêndio com a chama animada, para conferir o alerta de fogo
+#   rtsp://simulador:8554/video/nome.mp4     arquivo da pasta config/simulador/videos, em repetição
+# Também responde como um gravador Intelbras: marca Intelbras, IP "simulador", porta 8554.
+logLevel: warn
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+authInternalUsers:
+  # O Compose preenche usuário e senha a partir do arquivo .env.
+  - user: simulador
+    pass:
+    permissions: [{ action: read }]
+  - user: any
+    ips: ["127.0.0.1", "::1"]
+    permissions: [{ action: publish }, { action: read }]
+paths:
+  "~^(teste|cam/realmonitor)$":
+    runOnDemand: >-
+      ffmpeg -loglevel error -re -f lavfi -i testsrc2=size=1280x720:rate=10
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 20 -b:v 1500k
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/$MTX_PATH
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  fogo:
+    runOnDemand: sh /fogo.sh
+    runOnDemandRestart: yes
+    # Na primeira vez, o vídeo é montado na hora.
+    runOnDemandStartTimeout: 40s
+    runOnDemandCloseAfter: 20s
+  "~^video/([A-Za-z0-9_.-]+)$":
+    runOnDemand: >-
+      ffmpeg -loglevel error -re -stream_loop -1 -i /videos/$G1 -c copy
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/$MTX_PATH
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s

@@ -1,0 +1,341 @@
+# SmartGuard AI. Suba com: docker compose up -d
+name: smartguard
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-python: &python
+  <<: *common
+  image: smartguard/backend:${SMARTGUARD_VERSION:-local}
+  # O serviço "init" constrói esta imagem e os outros usam a mesma. Só a análise de imagens tem a sua.
+  pull_policy: never
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=256m"]
+  cap_drop: ["ALL"]
+
+x-backend: &backend
+  <<: *python
+  environment: &env
+    SMARTGUARD_SECRET_KEY: ${SMARTGUARD_SECRET_KEY:?Execute o instalador ou preencha SMARTGUARD_SECRET_KEY no arquivo .env}
+    SMARTGUARD_SETUP_CODE: ${SMARTGUARD_SETUP_CODE:-}
+    SMARTGUARD_DATABASE_URL: postgresql://smartguard:${POSTGRES_PASSWORD:?Preencha POSTGRES_PASSWORD no arquivo .env}@postgres:5432/smartguard
+    SMARTGUARD_REDIS_URL: redis://redis:6379/0
+    SMARTGUARD_TIMEZONE: ${SMARTGUARD_TIMEZONE:-America/Sao_Paulo}
+    SMARTGUARD_LOG_LEVEL: ${SMARTGUARD_LOG_LEVEL:-INFO}
+    SMARTGUARD_HOSTNAMES: ${SMARTGUARD_HOSTNAMES:-}
+  networks: [data, core]
+  depends_on:
+    init: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+services:
+  # Prepara certificados e atualiza o banco. Roda e termina.
+  init:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      target: runtime
+    restart: "no"
+    command: ["python", "-m", "backend.cli", "init"]
+    volumes: ["certs:/certs", "${SMARTGUARD_DATA_PATH:-data}:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    command: ["python", "-m", "backend.api.app"]
+    environment:
+      <<: *env
+      # Para ligar o MQTT dentro do Home Assistant a pedido de quem administra. O painel não mostra esta senha.
+      SMARTGUARD_MQTT_HA_PASSWORD: ${MQTT_HA_PASSWORD:?Preencha MQTT_HA_PASSWORD no arquivo .env}
+      SMARTGUARD_MQTT_PUBLIC_PORT: ${SMARTGUARD_MQTT_PORT:-1883}
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro", "run:/run/smartguard"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  monitor:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "monitor"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro", "run:/run/smartguard"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "monitor"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Mantém o go2rtc igual ao cadastro e vigia a conexão de cada câmera.
+  cameras:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "cameras"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "cameras"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Grava. Tem prioridade de processador sobre todo o resto e tempo para fechar os arquivos ao parar.
+  recorder:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "recorder"]
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data"]
+    cpu_shares: 4096
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "recorder"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Análise de imagens. Usa o processador que sobra: gravação, banco e painel vêm antes.
+  # Para usar placa de vídeo, ver docker-compose.nvidia.yml e docker-compose.intel.yml.
+  vision:
+    <<: *backend
+    image: smartguard/vision:${SMARTGUARD_VERSION:-local}
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+      target: vision
+      args:
+        SMARTGUARD_MODELS: ${SMARTGUARD_MODELS:-yolo26n}
+    command: ["python", "-m", "backend.workers", "vision"]
+    environment:
+      <<: *env
+      SMARTGUARD_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+      SMARTGUARD_PROFILES: ${COMPOSE_PROFILES:-}
+    volumes:
+      - ${SMARTGUARD_DATA_PATH:-data}:/data
+      - ./config/frigate:/app/config/frigate:ro
+      - frigate:/frigate
+    cpu_shares: 256
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "vision"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Percebe comportamentos, fogo, fumaça e água a partir do que a análise de imagens e os sensores escrevem. Não vê vídeo.
+  engine:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "engine"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "engine"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # A ligação com a casa: lê no Home Assistant os sensores físicos e publica por MQTT o que este sistema vê.
+  integrations:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "integrations"]
+    environment:
+      <<: *env
+      SMARTGUARD_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+    # De onde sai a foto do último alerta.
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    # Ao desligar tudo, ele se despede antes de o servidor MQTT parar.
+    depends_on:
+      init: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      mqtt: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "integrations"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Leva os alertas ao Telegram e ao WhatsApp, e traz as respostas. Nada da internet chega até ele: é ele quem pergunta.
+  notifier:
+    <<: *backend
+    command: ["python", "-m", "backend.workers", "notifier"]
+    environment:
+      <<: *env
+      SMARTGUARD_TELEGRAM_URL: ${SMARTGUARD_TELEGRAM_URL:-https://api.telegram.org}
+      SMARTGUARD_WHATSAPP_URL: ${SMARTGUARD_WHATSAPP_URL:-https://graph.facebook.com/v26.0}
+    volumes: ["${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    # Ao desligar, termina de enviar o que já começou.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cli", "healthcheck", "notifier"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Motor de análise alternativo, para quem tem um acelerador que só ele usa (Google Coral, Hailo) ou já o prefere.
+  # Para ligar: COMPOSE_PROFILES=frigate no arquivo .env, e depois escolha "Frigate" nos ajustes de cada câmera.
+  # Não abre portas: a tela e a gravação continuam sendo as do SmartGuard.
+  frigate:
+    <<: *common
+    profiles: [frigate]
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+    shm_size: ${SMARTGUARD_FRIGATE_SHM:-512mb}
+    stop_grace_period: 30s
+    environment:
+      FRIGATE_MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+      TZ: ${SMARTGUARD_TIMEZONE:-America/Sao_Paulo}
+    volumes: ["frigate:/config"]
+    tmpfs: ["/tmp/cache:size=256m"]
+    networks: [core]
+    cpu_shares: 256
+    depends_on:
+      vision: { condition: service_healthy }
+      mqtt: { condition: service_started }
+
+  # Procura câmeras. Usa a rede do host porque o multicast do ONVIF não entra na rede do Docker.
+  # Não abre nenhuma porta: só atende pelo arquivo de socket no volume "run". Também não recebe
+  # a senha do banco nem a chave mestra, porque não precisa delas.
+  discovery:
+    <<: *python
+    command: ["python", "-m", "backend.cameras.discovery_server"]
+    network_mode: host
+    environment:
+      SMARTGUARD_LOG_LEVEL: ${SMARTGUARD_LOG_LEVEL:-INFO}
+    volumes: ["run:/run/smartguard"]
+    depends_on:
+      init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.cameras.discovery_server", "--check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  web:
+    <<: *common
+    image: smartguard/web:${SMARTGUARD_VERSION:-local}
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    # Sem privilégios. O grupo 10001 é o dono das gravações e do certificado: dá leitura e nada mais.
+    user: "101:101"
+    group_add: ["10001"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp", "/etc/nginx/conf.d:uid=101"]
+    environment:
+      SMARTGUARD_HTTPS_PORT: ${SMARTGUARD_HTTPS_PORT:-443}
+      NGINX_ENVSUBST_FILTER: SMARTGUARD_
+      NGINX_ENTRYPOINT_QUIET_LOGS: "1"
+    ports:
+      - "${SMARTGUARD_HTTP_PORT:-80}:8080"
+      - "${SMARTGUARD_HTTPS_PORT:-443}:8443"
+    volumes: ["certs:/certs:ro", "${SMARTGUARD_DATA_PATH:-data}:/data:ro"]
+    networks: [core]
+    depends_on:
+      init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  postgres:
+    <<: *common
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: smartguard
+      POSTGRES_DB: smartguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["postgres:/var/lib/postgresql"]
+    networks: [data]
+    stop_grace_period: 60s
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "smartguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    <<: *common
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis:/data"]
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Única peça que conversa com as câmeras. A API dela não é publicada: só a rede interna alcança.
+  go2rtc:
+    <<: *common
+    image: alexxit/go2rtc:1.11.0
+    volumes: ["./config/go2rtc:/config:ro"]
+    networks: [core]
+
+  mqtt:
+    <<: *common
+    image: eclipse-mosquitto:2
+    user: mosquitto
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Preencha MQTT_PASSWORD no arquivo .env}
+      MQTT_HA_PASSWORD: ${MQTT_HA_PASSWORD:?Preencha MQTT_HA_PASSWORD no arquivo .env}
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        mosquitto_passwd -b -c /tmp/passwd smartguard "$$MQTT_PASSWORD"
+        mosquitto_passwd -b /tmp/passwd homeassistant "$$MQTT_HA_PASSWORD"
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    volumes: ["./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro", "mqtt:/mosquitto/data"]
+    networks: [core]
+    ports: ["${SMARTGUARD_MQTT_PORT:-1883}:1883"]
+
+  # Câmeras de mentira, para conhecer o sistema sem equipamento. Só sobe quando pedido:
+  #   docker compose --profile simulacao up -d
+  simulador:
+    <<: *common
+    image: bluenviron/mediamtx:1.23.0-ffmpeg
+    profiles: ["simulacao"]
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: ${SMARTGUARD_SIMULATOR_USER:-simulador}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${SMARTGUARD_SIMULATOR_PASSWORD:-}
+    volumes:
+      - "./config/simulador/mediamtx.yml:/mediamtx.yml:ro"
+      - "./config/simulador/fogo.sh:/fogo.sh:ro"
+      - "./tests/data/ambiente/fogo.jpg:/fogo.jpg:ro"
+      - "${SMARTGUARD_SIMULATOR_VIDEOS:-./config/simulador/videos}:/videos:ro"
+    networks: [core]
+
+  # Um Telegram e um WhatsApp de mentira, para experimentar os alertas sem conta. Os "celulares" aparecem em uma página,
+  # que só abre neste computador. Como usar: "Experimentar sem conta", no guia de instalação.
+  celulares:
+    <<: *python
+    profiles: ["simulacao"]
+    command: ["python", "-m", "tests.fakes.phones", "--host", "0.0.0.0"]
+    volumes: ["./tests:/app/tests:ro"]
+    networks: [core]
+    ports: ["${SMARTGUARD_PHONES_PORT:-127.0.0.1:8090}:8090"]
+
+networks:
+  # Banco e Redis: sem saída para a internet e sem acesso a partir da rede local.
+  data: { internal: true }
+  core: {}
+
+volumes:
+  data:
+  certs:
+  run:
+  postgres:
+  redis:
+  mqtt:
+  frigate:

@@ -1,0 +1,143 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/archivo/standard.css';
+
+/* Tema escuro é o padrão. O claro troca apenas os valores, nunca os nomes. Sobre um vídeo valem sempre as cores
+   escuras, porque a imagem não clareia junto com a página. */
+:root,
+.on-video {
+  color-scheme: dark;
+  --bg: #15171a;
+  --deep: #0f1113;
+  --panel: #1c1f23;
+  --raised: #262a30;
+  --line: #30353c;
+  --ink: #eceef1;
+  --soft: #a9b1bc;
+  --faint: #7f8994;
+  --lens: #8fb0ff;
+  --lens-ink: #0f1626;
+  --lens-wash: #232c40;
+  --ok: #67cf98;
+  --info: #9db4cc;
+  --attention: #f0cb6b;
+  --suspect: #ffa15e;
+  --critical: #ff7a72;
+  --critical-fill: #c93a35;
+  --critical-wash: #3a2022;
+  --series-1: #6b90f0;
+  --series-2: #d9742f;
+  --series-3: #1fa98a;
+  --series-4: #b867d2;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --deep: #e9ebee;
+  --panel: #ffffff;
+  --raised: #eef0f3;
+  --line: #d3d8de;
+  --ink: #16191d;
+  --soft: #4b5560;
+  --faint: #68727d;
+  --lens: #2d55c9;
+  --lens-ink: #ffffff;
+  --lens-wash: #e2e9fb;
+  --ok: #0b7a46;
+  --info: #46607a;
+  --attention: #7d5a00;
+  --suspect: #a84a00;
+  --critical: #b82820;
+  --critical-fill: #c23129;
+  --critical-wash: #fbe5e3;
+  --series-1: #3a63d8;
+  --series-2: #c9620f;
+  --series-3: #00866a;
+  --series-4: #9a45b8;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-deep: var(--deep);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-lens: var(--lens);
+  --color-lens-ink: var(--lens-ink);
+  --color-lens-wash: var(--lens-wash);
+  --color-ok: var(--ok);
+  --color-info: var(--info);
+  --color-attention: var(--attention);
+  --color-suspect: var(--suspect);
+  --color-critical: var(--critical);
+  --color-critical-fill: var(--critical-fill);
+  --color-critical-wash: var(--critical-wash);
+  --font-sans: 'Archivo Variable', system-ui, 'Segoe UI', sans-serif;
+  --radius-card: 12px;
+  --radius-field: 8px;
+  --animate-notice: notice 2s ease-out;
+}
+@keyframes notice {
+  from {
+    background: var(--lens-wash);
+  }
+}
+/* Com a faixa de avisos do celular à vista, sobra o mesmo espaço no fim da página: nada fica preso embaixo dela. */
+:root:has([data-strip]) {
+  --strip: 3.25rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+  button,
+  a,
+  [role='tab'],
+  summary {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--lens);
+    outline-offset: 2px;
+  }
+  dialog {
+    margin: auto;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.62);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
